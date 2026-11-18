@@ -59,3 +59,46 @@ def test_pytest_axis_gets_wider_budget() -> None:
     for command in gate.commands():
         if command != pytest_command:
             assert gate.timeout_for(command) == 600
+
+
+def _selection(mode: str, tests: tuple[str, ...] = ()) -> object:
+    return gate._selection.Selection(mode, "用例构造", tests)
+
+
+def test_full_mode_plan_runs_all_seven_axes() -> None:
+    plan = gate.axes(_selection("full"))
+    assert plan.mode == "full"
+    assert [list(command) for command in plan.commands] == gate.commands()
+    assert plan.skipped == ()
+
+
+def test_docs_mode_plan_skips_static_axes_and_runs_doc_checks() -> None:
+    doc_tests = ("tests/contract/test_api_docs.py", "tests/unit/test_requirement_trace.py")
+    plan = gate.axes(_selection("docs", doc_tests))
+    assert plan.mode == "docs"
+    assert len(plan.commands) == 3
+    assert plan.commands[0] == (sys.executable, "-m", "pytest", "-q", *doc_tests)
+    assert tuple(CONTRACT_CHECK) in plan.commands
+    assert plan.commands.index(tuple(CONTRACT_CHECK)) < plan.commands.index(tuple(ARTIFACT_CHECK))
+    assert any("mypy" in item for item in plan.skipped)
+
+
+def test_affected_mode_plan_passes_selected_tests_to_pytest() -> None:
+    selected = ("tests/unit/test_clock.py", "tests/unit/test_structure_limits.py")
+    plan = gate.axes(_selection("affected", selected))
+    assert plan.mode == "affected"
+    assert len(plan.commands) == 7
+    pytest_axis = plan.commands[3]
+    assert pytest_axis[-2:] == selected
+    assert "pytest 未选中的用例" in plan.skipped
+
+
+def test_build_plan_honours_full_flag() -> None:
+    assert gate.build_plan(["--full"]).mode == "full"
+
+
+def test_dry_run_prints_commands_without_running(capsys: Any) -> None:
+    assert gate.main(["--full", "--dry-run"]) == 0
+    printed = capsys.readouterr().out
+    assert "$ " + " ".join(gate.commands()[0]) in printed
+    assert "门禁模式：full" in printed
