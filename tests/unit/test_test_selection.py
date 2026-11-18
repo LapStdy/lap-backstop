@@ -54,6 +54,13 @@ def test_git_unavailable_means_full(tmp_path: Path) -> None:
     assert selection.choose(plain).mode == "full"
 
 
+def test_quoted_git_paths_are_unwrapped() -> None:
+    """中文文件名在 git 默认 quotepath 下带引号且转义，判扩展名前必须先剥掉引号。"""
+    assert selection._unquote('"docs/12-\\346\\265\\213.md"') == "docs/12-\\346\\265\\213.md"
+    assert selection._unquote("docs/12-x.md") == "docs/12-x.md"
+    assert selection._unquote('"') == '"'
+
+
 def test_docs_only_changes_choose_docs_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

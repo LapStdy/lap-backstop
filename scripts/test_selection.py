@@ -69,10 +69,20 @@ def choose(root: Path = ROOT) -> Selection:
 
 def changed_paths(root: Path) -> tuple[str, ...]:
     """工作区相对 HEAD 的改动：已跟踪文件用 diff，未跟踪文件单独列，路径用 posix 形式。"""
-    tracked = _git_lines(root, "diff", "--name-only", "HEAD")
-    untracked = _git_lines(root, "ls-files", "--others", "--exclude-standard")
-    merged = sorted({*tracked, *untracked})
+    tracked = _git_lines(root, "-c", "core.quotepath=false", "diff", "--name-only", "HEAD")
+    untracked = _git_lines(
+        root, "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"
+    )
+    merged = sorted({_unquote(path) for path in (*tracked, *untracked)})
     return tuple(path for path in merged if path and not path.startswith(".tmp/"))
+
+
+def _unquote(path: str) -> str:
+    """去掉 git 对含特殊字符路径加的引号；中文文件名在默认 quotepath 下会被转义加引号。"""
+    text = path.strip()
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        return text[1:-1]
+    return text
 
 
 def _git_lines(root: Path, *args: str) -> tuple[str, ...]:
@@ -118,7 +128,7 @@ def _affected(root: Path, paths: tuple[str, ...]) -> Selection:
     """用 import 闭包选受影响测试；选不出或占比过高都退回全量。"""
     changed = {name for path in paths if (name := _module_name(path))}
     if not changed:
-        return Selection("full", "改动里有 .py 但映射不到可导入模块（如 scripts/），按全量")
+        return Selection("full", "改动映射不到可导入模块，按全量")
     graph = build_graph(root)
     tests = _test_files(root)
     selected = [path for path in tests if _module_name(path) in changed]
