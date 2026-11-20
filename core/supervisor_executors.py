@@ -2,7 +2,7 @@
 
 Supervisor 只保留 tick 的推进顺序与调度决策；执行线程的登记与注销、取消标记的
 取放、收尾等待与强制终止归本模块（docs/08 停机与阶段边界、docs/11 并发）。执行
-线程自开连接推进一次运行，意外异常在此兜底记账，不冒泡进 tick。
+线程自开连接推进一次运行，意外异常在此兜底记账并就地收口，不冒泡进 tick。
 """
 
 from __future__ import annotations
@@ -14,16 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from contracts import Clock, EventType, Logger
+from contracts import Clock, Logger
 from core.jobs.errors import RunNotFoundError
 from core.jobs.run_service import JobRunService
 from core.logging import NullLogger
 from core.plugins.registry import PluginRegistry
 from core.resources.errors import ResourceBusyError
+from core.supervisor_executor_settlement import ExecutorFailureSettlement, ExecutorSettlementDeps
 from core.supervisor_shutdown import ShutdownAbort
 from core.worker.executor import CancelFlag, ExecutorOptions, WorkerExecutor
 from storage import open_database
-from storage.repositories.events import EventLog
 from storage.repositories.job_templates import JobTemplateRepository
 
 if TYPE_CHECKING:
@@ -71,6 +71,15 @@ class ExecutorSupervision:
             resolve_plugin=self._plugin_of,
             abort=deps.options.abort_workers,
             emit=deps.emit_global,
+        )
+        # 执行线程异常的兜底收口：收尾/恢复路径自己抛异常时，由本件把运行落失败。
+        self._failure_settlement = ExecutorFailureSettlement(
+            ExecutorSettlementDeps(
+                clock=self._clock,
+                registry=self._registry,
+                data_root=self._data_root,
+                log=self._log,
+            )
         )
 
     def launch(self, run_id: str, keep_warm: int) -> None:
@@ -192,8 +201,8 @@ class ExecutorSupervision:
     def _run_executor(self, run_id: str, keep_warm: int, cancel: CancelFlag) -> None:
         """执行线程主体：自开连接推进一次运行，收尾时归还标记与登记（docs/11 并发）。
 
-        执行内的意外异常在此兜底：记日志与全局事件，不冒泡进 tick，也不让核心退出；
-        运行行保持原样，交既有恢复与启动扫描处置。
+        执行内的意外异常在此兜底：记账并就地收口，仍执行中的运行按 E_INTERNAL 落
+        失败；收口不冒泡进 tick，也不让核心退出（docs/09 崩溃恢复）。
         """
         connection = open_database(self._database)
         try:
@@ -215,36 +224,12 @@ class ExecutorSupervision:
             except ResourceBusyError:
                 self._log.info({"event": "supervisor.resource_busy", "run_id": run_id})
             except Exception as error:
-                self._record_executor_failure(connection, run_id, error)
+                self._failure_settlement.settle(connection, run_id, error)
         finally:
             self._drop_cancel(run_id)
             with self._executors_lock:
                 self._executor_threads.pop(run_id, None)
             connection.close()
-
-    def _record_executor_failure(
-        self,
-        connection: sqlite3.Connection,
-        run_id: str,
-        error: Exception,
-    ) -> None:
-        """执行线程的兜底记账：日志与全局事件都写在线程自己的连接上（docs/11 并发）。"""
-        payload = {"run_id": run_id, "error": str(error), "error_type": type(error).__name__}
-        self._log.error({"event": "supervisor.executor_failed", **payload})
-        try:
-            EventLog(connection).append_global(
-                EventType.CORE_EVENT,
-                {"event": "supervisor.executor_failed", "payload": payload},
-                at=self._clock.utc_now(),
-            )
-        except sqlite3.Error as db_error:
-            self._log.error(
-                {
-                    "event": "supervisor.executor_event_failed",
-                    "run_id": run_id,
-                    "error": str(db_error),
-                }
-            )
 
 
 __all__ = ["ExecutorSupervision", "ExecutorSupervisionDeps"]
