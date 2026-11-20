@@ -1,8 +1,10 @@
 """调度端点：CRUD 与手动触发（docs/03 端点表、schedules 与 request_idempotency 字段表）。
 
 字段校验的规则：可选字段缺省取 config/defaults.toml 的 [scheduler] 基线；
-``window_minutes <= deadline_minutes`` 违反按 E_CONFIG 拒绝（docs/03 保存校验）；
-带 Idempotency-Key 的新建以 key 决定 id，重复提交命中同一行不再新建。
+分钟数字段界为 0..525600（deadline 另有下限 1）、priority 界为 32 位有符号整型，
+越界按 E_BAD_REQUEST 拒绝；``window_minutes <= deadline_minutes`` 违反按 E_CONFIG
+拒绝（docs/03 保存校验）；带 Idempotency-Key 的新建以 key 决定 id，重复提交命中
+同一行不再新建。
 """
 
 from __future__ import annotations
@@ -54,12 +56,17 @@ _FIELDS = frozenset(
     }
 )
 _REQUIRED = ("name", "kind", "job_template_id")
-_INT_MINUTES = (
+_NON_NEGATIVE_MINUTES = (
     "window_minutes",
-    "deadline_minutes",
     "preheat_minutes",
     "keep_warm_minutes",
 )
+# 分钟数字段统一上限：调度语义是小时/天级，一年已远超合法用法；同时保证扫描与
+# 执行侧 now ± timedelta(minutes=值) 的运算不越 datetime 与 timedelta 的表示范围。
+_MINUTES_LIMIT = 525_600
+# priority 落 SQLite INTEGER 并参与排序：限在 32 位有符号整型内，远离存储层上限。
+_PRIORITY_MIN = -(2**31)
+_PRIORITY_MAX = 2**31 - 1
 
 
 def list_schedules(ctx: RequestCtx) -> ApiResponse:
@@ -223,9 +230,14 @@ def _normalize(merged: dict[str, Any]) -> None:
     merged["job_template_id"] = require_text(merged, "job_template_id")
     kind = require_enum(merged, "kind", KINDS)
     merged["catch_up"] = require_enum(merged, "catch_up", CATCH_UPS)
-    for key in _INT_MINUTES:
-        merged[key] = require_int(merged, key, minimum=0)
-    merged["priority"] = require_int(merged, "priority")
+    for key in _NON_NEGATIVE_MINUTES:
+        merged[key] = require_int(merged, key, minimum=0, maximum=_MINUTES_LIMIT)
+    merged["deadline_minutes"] = require_int(
+        merged, "deadline_minutes", minimum=1, maximum=_MINUTES_LIMIT
+    )
+    merged["priority"] = require_int(
+        merged, "priority", minimum=_PRIORITY_MIN, maximum=_PRIORITY_MAX
+    )
     for key in ("coalesce", "enabled"):
         merged[key] = require_bool(merged, key)
     merged["timezone"] = require_timezone(merged, "timezone")
@@ -251,7 +263,7 @@ def _interval_minutes(merged: dict[str, Any]) -> int:
         minutes = int(value)
     else:
         minutes = None
-    if minutes is None or minutes <= 0:
+    if minutes is None or minutes <= 0 or minutes > _MINUTES_LIMIT:
         raise ContractError(ErrorCode.BAD_REQUEST, "interval 调度的 expr 必须是正整数分钟数")
     return minutes
 
