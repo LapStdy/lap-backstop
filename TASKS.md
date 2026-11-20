@@ -66,3 +66,33 @@
 - [ ] MuMu 原生截图 DLL 的稳定性与失效条件：已有 2026-11-15 真机 5 次 3.3–6.0 毫秒、同刻 adb 236–822 毫秒对照（[arknights/00](docs/arknights/00-方舟日常.md)）；实例重启、多开、窗口遮挡与长时间运行下的失效形态未验。
 - [ ] 磁盘与日志增长速度，30 天保留是否可行。
 - [ ] Tailscale 在手机上的断线/耗电表现。
+
+## 2026-11-21 审查夜遗留
+
+待用户拍板（口径冲突，不直接改）：
+
+- [ ] P-702 取消通知判据：[01](docs/01-需求与边界.md) 写「四类各发一条」，测试断言 `sent == 1` 且 cancelled 跳过（101-TQ / 103-VF 确认成立）。
+- [ ] 恢复动作失败「更高一级」的定义：逐级升级，还是直接 abort（114-RC D2，现实现 abort）。
+- [ ] `stop all` 批量取消是否存在内核入口（docs/09 承诺，全仓无 `stop_all`，112-DS）。
+- [ ] AC-8「同一套」口径：MAA 与 fake 插件是否共用同一套场景用例（101-TQ #8）。
+- [ ] [03](docs/03-数据模型与接口.md)「未知字段原样回写」与 [05:244](docs/05-插件与适配器.md)「保存时按 schema 校验」的边界：当夜按前向兼容落地（只强校验已声明字段，不拒绝未知键）。
+- [ ] 取消请求生效时机：[03:551](docs/03-数据模型与接口.md)「立即取消」与 [02](docs/02-架构.md)「阶段边界生效」两读并存（102-ES #102-4）。
+- [ ] 派发节律「每轮至多一个运行」要不要写成条款、recovering 首轮仍占一次派发位能否接受（见 121-DL 报告第 1 项、112-DS 反向项）。
+
+下一批任务卡（卡文已就绪，见 `D:\lap-work\.zcode\inbox\`）：
+
+- [ ] `card115-SC` 调度脏行逐行隔离（P1，脏行会让 serve 崩溃循环）。
+- [ ] `card120-AT` 文件与数据出口面攻击（导出、证据下载、备份与镜像参数面）。
+- [ ] webhook SSRF 修复卡未写（D-032）。
+- [ ] 插件注册落库链路是否立项（D-033）：`plugins` 表生产零写入，配置端点真实部署必 404。
+
+维护项：
+
+- [ ] `plugins/maa/capabilities/script.py:50-51` 注释宣称「内核保存/加载时按 schema 补齐默认值」，与实现不符（113-SC G-3）。
+- [ ] 六个 schema 死字段接线或删声明：`mode`、`launch_timeout_s`、`wake_timeout_s`、`startup_timeout_s`、`sample_interval_s`、`keep_warm_minutes`（113-SC G-7）。
+- [ ] 执行线程异常时已在 VERIFYING / CLEANING 的运行不在收口范围，仍会滞留（119-EX 定夺项 2）。
+- [ ] `OSError` 白名单不符的错误码归属：现被 environment 收口成 `E_ENV_UNREACHABLE`，是否改 `E_CONFIG`（117-SV 定夺项 4）。
+- [ ] `plugins_root` 覆盖部署下配置校验取不到覆盖值（117-SV 定夺项 2）。
+- [ ] 历史越界数据（`recovery_policy`、插件 config）不迁移不清洗，何时盘点由用户定（118-RB / 117-SV 定夺项）。
+- [ ] 工作区未提交的 8.3 短名修复（`scripts/check_artifacts.py`、`tests/unit/test_check_artifacts.py`）等用户决定是否提交。
+- [ ] 本夜新发现但未修的项全部记在 `DEBT.md` 的 D-032 至 D-039。
