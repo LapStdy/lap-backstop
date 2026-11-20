@@ -57,11 +57,20 @@ def _mask_secret_values(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def put_settings(ctx: RequestCtx) -> ApiResponse:
-    """整批写入配置项并按 GET 口径回读全量，写后即可见。"""
+    """整批写入配置项并按 GET 口径回读全量，写后即可见。
+
+    凭据键的 null 是 GET 遮蔽应答的占位，不是新值：客户端把 GET 结果原样
+    PUT 回来时跳过这些键，避免把 null 落库清空 token 致全部请求 401。
+    """
     if not isinstance(ctx.body, dict):
         raise ContractError(ErrorCode.BAD_REQUEST, "settings 请求体必须是 JSON 对象")
+    values = {
+        key: value
+        for key, value in ctx.body.items()
+        if not (key in SECRET_SETTING_KEYS and value is None)
+    }
     with transaction(ctx.connection):
-        store.put_settings(ctx.connection, ctx.body, at=ctx.clock.utc_now())
+        store.put_settings(ctx.connection, values, at=ctx.clock.utc_now())
     return get_settings(ctx)
 
 

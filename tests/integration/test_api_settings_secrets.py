@@ -114,6 +114,37 @@ def test_new_token_authorizes_after_writeback(app: ApiApp) -> None:
     assert call(app, "GET", SETTINGS_PATH, token=NEW_TOKEN).status == 200
 
 
+def test_put_roundtrip_preserves_masked_secret_values(app: ApiApp, database: Path) -> None:
+    """GET 结果原样 PUT 回去是安全往返：遮蔽用的 null 不落库，token 保持有效。"""
+    snapshot = settings_of(call(app, "GET", SETTINGS_PATH))
+
+    response = write_settings(app, snapshot)
+    assert response.status == 200
+    # 往返值稳定：回读应答与 GET 快照一致
+    assert settings_of(response) == snapshot
+    # 原 token 仍然有效（null 没有覆盖落库的 api.token）
+    assert call(app, "GET", SETTINGS_PATH, token=TOKEN).status == 200
+
+    connection = open_database(database)
+    try:
+        raw = all_settings(connection)
+    finally:
+        connection.close()
+    assert raw[TOKEN_KEY] == TOKEN
+
+
+def test_put_null_non_secret_key_still_written(app: ApiApp, database: Path) -> None:
+    """null 语义只对凭据键生效：非凭据键的 null 照常落库。"""
+    assert write_settings(app, {PLAIN_KEY: None}).status == 200
+
+    connection = open_database(database)
+    try:
+        raw = all_settings(connection)
+    finally:
+        connection.close()
+    assert raw[PLAIN_KEY] is None
+
+
 def test_internal_settings_readers_see_raw_values(app: ApiApp, database: Path) -> None:
     assert write_settings(app, {"notify.webhook": NEW_WEBHOOK}).status == 200
 
