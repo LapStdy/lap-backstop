@@ -92,6 +92,34 @@ def test_empty_mapping_uses_defaults() -> None:
     assert RecoveryPolicy.from_mapping({}) == RecoveryPolicy()
 
 
+def test_max_attempts_upper_bound() -> None:
+    assert RecoveryPolicy.from_mapping({"max_attempts": 20}).max_attempts == 20
+    with pytest.raises(RecoveryPolicyError):
+        RecoveryPolicy.from_mapping({"max_attempts": 21})
+    with pytest.raises(RecoveryPolicyError):
+        RecoveryPolicy.from_mapping({"max_attempts": 10**9})
+
+
+def test_backoff_bounds_and_all_zero_rejected() -> None:
+    rejected: tuple[dict[str, object], ...] = (
+        {"backoff_seconds": [86401]},
+        {"backoff_seconds": [0, 0, 0]},
+        {"backoff_seconds": []},
+        {"backoff_seconds": list(range(21))},
+    )
+    for raw in rejected:
+        with pytest.raises(RecoveryPolicyError):
+            RecoveryPolicy.from_mapping(raw)
+    assert RecoveryPolicy.from_mapping({"backoff_seconds": [0, 30]}).backoff_seconds == (0, 30)
+
+
+def test_defaults_within_bounds() -> None:
+    assert 1 <= DEFAULT_MAX_ATTEMPTS <= 20
+    assert 1 <= len(DEFAULT_BACKOFF_SECONDS) <= 20
+    assert all(0 <= seconds <= 86400 for seconds in DEFAULT_BACKOFF_SECONDS)
+    assert any(seconds > 0 for seconds in DEFAULT_BACKOFF_SECONDS)
+
+
 @pytest.mark.parametrize(
     "raw",
     [

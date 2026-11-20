@@ -237,6 +237,25 @@ def test_disabled_reset_falls_back_to_retry(
     assert "reset" not in provider.calls
 
 
+def test_legacy_unbounded_policy_fails_with_config_error(
+    env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """历史越界策略不做迁移：执行期解析失败按 E_CONFIG 收口，不进重试循环。"""
+    connection, clock, runs, data_root = env
+    insert_template(
+        connection,
+        "fail",
+        fail_times=5,
+        recovery={"max_attempts": 10**9, "backoff_seconds": [0]},
+    )
+    run_id = prepare_run(connection, runs)
+    executor = make_executor(connection, clock, data_root)
+    result = executor.execute(run_id)
+    assert result.state is RunState.FAILED
+    assert result.error_code == "E_CONFIG"
+    assert result.attempt == 0
+
+
 def test_plugin_emit_of_kernel_event_fails_the_call(
     env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
 ) -> None:

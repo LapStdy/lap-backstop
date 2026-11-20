@@ -19,6 +19,11 @@ DEFAULT_BACKOFF_SECONDS: tuple[int, ...] = tuple(
     int(seconds) for seconds in default("recovery", "backoff_seconds")
 )
 
+# 预算上界堵重试风暴：全 0 退避加巨额预算会让失败即刻重试，事件流线性膨胀。
+ATTEMPTS_LIMIT = 20
+BACKOFF_ITEMS_LIMIT = 20
+BACKOFF_SECONDS_LIMIT = 86400
+
 
 class RecoveryPolicyError(ValueError):
     """recovery_policy 不合法，对应错误码 E_CONFIG。"""
@@ -59,6 +64,8 @@ class RecoveryPolicy:
             raise RecoveryPolicyError("recovery_policy.max_attempts 必须是整数")
         if max_attempts < 1:
             raise RecoveryPolicyError("recovery_policy.max_attempts 必须大于 0")
+        if max_attempts > ATTEMPTS_LIMIT:
+            raise RecoveryPolicyError(f"recovery_policy.max_attempts 不能超过 {ATTEMPTS_LIMIT}")
         backoff = _parse_backoff(raw.get("backoff_seconds", list(DEFAULT_BACKOFF_SECONDS)))
         reset = _parse_bool(raw.get("reset_environment", True), "reset_environment")
         restart = _parse_bool(raw.get("restart_script", True), "restart_script")
@@ -116,11 +123,23 @@ def _default_action(error_code: str) -> RecoveryAction:
 def _parse_backoff(raw: object) -> tuple[int, ...]:
     if not isinstance(raw, list):
         raise RecoveryPolicyError("recovery_policy.backoff_seconds 必须是数组")
+    if not 1 <= len(raw) <= BACKOFF_ITEMS_LIMIT:
+        raise RecoveryPolicyError(
+            f"recovery_policy.backoff_seconds 需要 1 到 {BACKOFF_ITEMS_LIMIT} 项"
+        )
     values: list[int] = []
     for item in raw:
-        if not isinstance(item, int) or isinstance(item, bool) or item < 0:
-            raise RecoveryPolicyError("backoff_seconds 必须是非负整数")
+        if (
+            not isinstance(item, int)
+            or isinstance(item, bool)
+            or not 0 <= item <= BACKOFF_SECONDS_LIMIT
+        ):
+            raise RecoveryPolicyError(
+                f"recovery_policy.backoff_seconds 每项必须是 0 到 {BACKOFF_SECONDS_LIMIT} 的整数"
+            )
         values.append(item)
+    if all(item == 0 for item in values):
+        raise RecoveryPolicyError("recovery_policy.backoff_seconds 不能全为 0")
     return tuple(values)
 
 

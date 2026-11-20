@@ -1,9 +1,9 @@
 """作业模板端点：CRUD（docs/03 端点表与 job_templates 字段表）。
 
 config 的结构由 plugin_id 对应的插件 schema 决定，保存前按该 schema 校验
-声明字段、未声明字段原样保存；recovery_policy 本层只校验 JSON 对象形态。
-verification_policy 是内核定义的类型（ADR 0003），创建时生成缺省策略，
-请求携带时按形状校验。
+声明字段、未声明字段原样保存；recovery_policy 是内核定义的恢复预算，保存前
+按执行期同一口径整读一遍，越界或非法组合不落库；verification_policy 是内核
+定义的类型（ADR 0003），创建时生成缺省策略，请求携带时按形状校验。
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from core.api.ctx import RequestCtx, body_object
 from core.api.fields import require_bool, require_object, require_text
 from core.api.plugins_api import reject_schema_violation
 from core.api.wire import ApiResponse, check_if_match, content_etag
+from core.recovery.policy import RecoveryPolicy, RecoveryPolicyError
 from storage.db.transaction import transaction
 
 _FIELDS = frozenset(
@@ -117,6 +118,8 @@ def template_values(
         if missing:
             raise ContractError(ErrorCode.BAD_REQUEST, f"缺少必填字段：{', '.join(missing)}")
     _normalize(merged)
+    if "recovery_policy" in body:
+        _check_recovery_budget(merged["recovery_policy"])
     if "verification_policy" in body:
         merged["verification_policy"] = _policy_values(body["verification_policy"])
     elif existing is None:
@@ -139,6 +142,18 @@ def _normalize(merged: dict[str, Any]) -> None:
     for key in ("config", "recovery_policy"):
         merged[key] = dict(require_object(merged, key))
     merged["enabled"] = require_bool(merged, "enabled")
+
+
+def _check_recovery_budget(value: Mapping[str, Any]) -> None:
+    """恢复预算按执行期同一口径整读一遍：越界或非法组合不落库。
+
+    Raises:
+        ContractError: 预算超出允许范围或字段非法，错误码 E_CONFIG。
+    """
+    try:
+        RecoveryPolicy.from_mapping(value)
+    except RecoveryPolicyError as error:
+        raise ContractError(ErrorCode.CONFIG, str(error)) from error
 
 
 def _default_policy(plugin_id: str) -> dict[str, Any]:

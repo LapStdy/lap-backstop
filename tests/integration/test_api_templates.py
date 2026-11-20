@@ -163,6 +163,65 @@ def test_put_validates_policy_and_keeps_omitted_policy(app: ApiApp) -> None:
     assert "verification_policy" in error_message_of(empty)
 
 
+def test_template_rejects_unbounded_recovery_budget(app: ApiApp) -> None:
+    response = call(
+        app,
+        "POST",
+        "/api/v1/job-templates",
+        CallOptions(body={**MINIMAL, "recovery_policy": {"max_attempts": 10**9}}),
+    )
+    assert response.status == 400
+    assert error_code_of(response) == "E_CONFIG"
+    assert "recovery_policy" in error_message_of(response)
+    assert body_of(call(app, "GET", "/api/v1/job-templates"))["job_templates"] == []
+
+
+def test_template_rejects_all_zero_backoff(app: ApiApp) -> None:
+    response = call(
+        app,
+        "POST",
+        "/api/v1/job-templates",
+        CallOptions(
+            body={**MINIMAL, "recovery_policy": {"max_attempts": 3, "backoff_seconds": [0, 0]}}
+        ),
+    )
+    assert response.status == 400
+    assert error_code_of(response) == "E_CONFIG"
+    assert "backoff_seconds" in error_message_of(response)
+
+
+def test_template_accepts_bounded_recovery_budget(app: ApiApp) -> None:
+    recovery = {
+        "max_attempts": 20,
+        "backoff_seconds": [0, 86400],
+        "reset_environment": False,
+        "restart_script": True,
+    }
+    response = call(
+        app,
+        "POST",
+        "/api/v1/job-templates",
+        CallOptions(body={**MINIMAL, "recovery_policy": recovery}),
+    )
+    assert response.status == 201
+    assert body_of(response)["job_template"]["recovery_policy"] == recovery
+
+
+def test_put_rejects_unbounded_recovery_budget_and_keeps_old_value(app: ApiApp) -> None:
+    created = call(app, "POST", "/api/v1/job-templates", CallOptions(body=MINIMAL))
+    template_id = str(body_of(created)["job_template"]["id"])
+    updated = call(
+        app,
+        "PUT",
+        f"/api/v1/job-templates/{template_id}",
+        CallOptions(body={"recovery_policy": {"max_attempts": 10**9}}),
+    )
+    assert updated.status == 400
+    assert error_code_of(updated) == "E_CONFIG"
+    kept = call(app, "GET", f"/api/v1/job-templates/{template_id}")
+    assert body_of(kept)["job_template"]["recovery_policy"] == {}
+
+
 def test_read_template_with_historical_empty_policy_keeps_shape(tmp_path: Path) -> None:
     database = tmp_path / "state.db"
     connection = open_database(database)
