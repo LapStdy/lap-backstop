@@ -1,18 +1,21 @@
-"""Supervisor 的派发路由：排队候选按插件降级实时取舍。
+"""Supervisor 的派发路由：候选构建、占租让位与排队候选按插件降级实时取舍。
 
-Supervisor 只保留 tick 的推进顺序与调度决策；降级跳过、全部降级的错误口径与
-路由留痕归本模块（docs/05 多插件路由与降级）。降级原因每次路由实时读取注册表，
-不缓存跨请求的通道状态。
+Supervisor 只保留 tick 的推进顺序与调度决策；候选构建、占租让位、降级跳过、
+全部降级的错误口径与路由留痕归本模块（docs/05 多插件路由与降级、docs/09 资源
+租约）。降级原因每次路由实时读取注册表，不缓存跨请求的通道状态。
 """
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
 from contracts import ErrorCode, Logger
+from core.resources.service import LeaseService
 from storage.repositories.job_runs import JobRunRecord
+from storage.repositories.job_templates import JobTemplateRepository
 
 # 一次路由最多查看的排队运行数；窗口内全是同一降级插件的运行时按现状派发队首。
 ROUTE_WINDOW: Final = 8
@@ -20,6 +23,8 @@ ROUTE_WINDOW: Final = 8
 ALL_DEGRADED_CODE: Final = ErrorCode.PLUGIN.value
 ROUTE_SKIPPED_EVENT: Final = "core.route.skipped"
 ROUTE_ALL_DEGRADED_EVENT: Final = "core.route.all_degraded"
+# 派发预检让位占租候选的结构化日志（docs/09 资源租约）。
+DISPATCH_CANDIDATE_SKIPPED_BUSY: Final = "dispatch.candidate_skipped_busy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +51,59 @@ class RouteDecision:
     chosen: RouteCandidate | None
     skipped: tuple[RouteSkip, ...]
     error_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateSources:
+    """构建派发候选的协作件：执行线程查重、模板解析与让位日志出口。"""
+
+    inflight_of: Callable[[str], bool]
+    templates: JobTemplateRepository
+    log: Logger
+
+
+def busy_environments(leases: LeaseService) -> frozenset[str] | None:
+    """当前有活跃租约的资源 id 集；查询失败返回 None 表示预检不可用。
+
+    排队候选只认领环境一个资源且容量固定为 1，有活跃租约即认租必失败
+    （docs/09 资源租约）；认租仍由执行线程最终裁决，预检只决定本轮让位，
+    查询失败宁可让执行器去失败，也不因预检故障饿死派发。
+    """
+    try:
+        return frozenset(lease.resource_id for lease in leases.active())
+    except sqlite3.Error:
+        return None
+
+
+def dispatch_candidates(
+    queued: tuple[JobRunRecord, ...],
+    busy: frozenset[str] | None,
+    sources: CandidateSources,
+) -> tuple[RouteCandidate, ...]:
+    """把排队运行映射成本轮参选的候选：已有执行线程与目标被占用的运行不参选。
+
+    已有执行线程在推进的运行不进候选：同一段派发里不重复启动一次运行（docs/08）。
+    目标环境已有活跃租约的候选本轮让位并各记一条 info 日志（docs/09 资源租约）；
+    busy 为 None 表示预检不可用，全部候选照旧进路由。模板缺失按空插件 id 交
+    执行器按配置错误收尾。
+    """
+    candidates: list[RouteCandidate] = []
+    for run in queued:
+        if sources.inflight_of(run.id):
+            continue
+        template = sources.templates.get(run.template_id)
+        plugin_id = template.plugin_id if template is not None else ""
+        if busy is not None and template is not None and template.environment_id in busy:
+            sources.log.info(
+                {
+                    "event": DISPATCH_CANDIDATE_SKIPPED_BUSY,
+                    "run_id": run.id,
+                    "environment_id": template.environment_id,
+                }
+            )
+            continue
+        candidates.append(RouteCandidate(run=run, plugin_id=plugin_id))
+    return tuple(candidates)
 
 
 def route_dispatch(
@@ -158,12 +216,16 @@ class RouteAnnouncer:
 
 __all__ = [
     "ALL_DEGRADED_CODE",
+    "DISPATCH_CANDIDATE_SKIPPED_BUSY",
     "ROUTE_ALL_DEGRADED_EVENT",
     "ROUTE_SKIPPED_EVENT",
     "ROUTE_WINDOW",
+    "CandidateSources",
     "RouteAnnouncer",
     "RouteCandidate",
     "RouteDecision",
     "RouteSkip",
+    "busy_environments",
+    "dispatch_candidates",
     "route_dispatch",
 ]
