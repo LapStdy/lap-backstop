@@ -40,13 +40,16 @@ def require_int(
     key: str,
     *,
     minimum: int | None = None,
+    maximum: int | None = None,
 ) -> int:
-    """整数字段；布尔不算整数，可带下限。"""
+    """整数字段；布尔不算整数，可带上下限。"""
     value = values.get(key)
     if isinstance(value, bool) or not isinstance(value, int):
         raise ContractError(ErrorCode.BAD_REQUEST, f"字段 {key} 必须是整数")
     if minimum is not None and value < minimum:
         raise ContractError(ErrorCode.BAD_REQUEST, f"字段 {key} 不能小于 {minimum}")
+    if maximum is not None and value > maximum:
+        raise ContractError(ErrorCode.BAD_REQUEST, f"字段 {key} 不能大于 {maximum}")
     return value
 
 

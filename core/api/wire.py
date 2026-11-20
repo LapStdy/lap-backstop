@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import BinaryIO
+from typing import BinaryIO, NoReturn
 
 from contracts import ContractError, ErrorCode, http_status
 
@@ -59,16 +60,34 @@ class FileBody:
     stream: BinaryIO
 
 
+def _reject_constant(literal: str) -> NoReturn:
+    """NaN/Infinity/-Infinity 不是 JSON 词法：Python 的 json 默认放行，这里收口。"""
+    raise ContractError(ErrorCode.BAD_REQUEST, f"请求体包含非有限数值：{literal}")
+
+
+def _finite_float(literal: str) -> float:
+    """1e999 这类合法词法会溢出成 inf，同样按非有限数拒绝。"""
+    value = float(literal)
+    if not math.isfinite(value):
+        raise ContractError(ErrorCode.BAD_REQUEST, f"请求体包含非有限数值：{literal}")
+    return value
+
+
 def decode_json(body: bytes) -> object:
     """解析请求体。
 
     Raises:
-        ContractError: 请求体为空、不是 UTF-8 或不是合法 JSON，错误码 E_BAD_REQUEST。
+        ContractError: 请求体为空、不是 UTF-8、不是合法 JSON 或含非有限数值，错误码
+            E_BAD_REQUEST。
     """
     if not body:
         raise ContractError(ErrorCode.BAD_REQUEST, "请求体不能为空")
     try:
-        return json.loads(body.decode("utf-8"))
+        return json.loads(
+            body.decode("utf-8"),
+            parse_constant=_reject_constant,
+            parse_float=_finite_float,
+        )
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ContractError(ErrorCode.BAD_REQUEST, f"请求体不是合法 JSON：{error}") from error
 
