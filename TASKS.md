@@ -34,6 +34,7 @@
 - [ ] 脚本 adapter：启动、观察、停止、恢复。
 - [ ] verifier：任务集或等价完成证据。
 - [ ] 用第二个插件回归内核契约；修正抽象后再冻结 API v1。
+- [ ] 插件配置 schema 升级/迁移（`x-schema-version`）：保存时校验已落地（卡117-SV），加载与升级后的校验及 `config_migrations` 迁移流程未实现（docs/05 配置 schema 一节）。
 
 验收：同一套内核、同一套调度/资源/事件，不改内核即可托管 MAAEnd。
 

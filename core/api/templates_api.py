@@ -1,8 +1,9 @@
 """作业模板端点：CRUD（docs/03 端点表与 job_templates 字段表）。
 
-config 与 recovery_policy 的结构由插件 schema 决定，本层只校验 JSON
-对象形态，不解释内容；verification_policy 是内核定义的类型（ADR 0003），
-创建时生成缺省策略，请求携带时按形状校验。
+config 的结构由 plugin_id 对应的插件 schema 决定，保存前按该 schema 校验
+声明字段、未声明字段原样保存；recovery_policy 本层只校验 JSON 对象形态。
+verification_policy 是内核定义的类型（ADR 0003），创建时生成缺省策略，
+请求携带时按形状校验。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from core.api import catalog_store
 from core.api.catalog_store import TemplateJson
 from core.api.ctx import RequestCtx, body_object
 from core.api.fields import require_bool, require_object, require_text
+from core.api.plugins_api import reject_schema_violation
 from core.api.wire import ApiResponse, check_if_match, content_etag
 from storage.db.transaction import transaction
 
@@ -50,8 +52,9 @@ def get_template(ctx: RequestCtx) -> ApiResponse:
 
 
 def create_template(ctx: RequestCtx) -> ApiResponse:
-    """新建模板；字段缺省取空 payload 与启用态。"""
+    """新建模板；字段缺省取空 payload 与启用态，config 按插件 schema 校验。"""
     values = template_values(body_object(ctx), existing=None)
+    reject_schema_violation(ctx, values["plugin_id"], values["config"])
     template_id = uuid4().hex
     with transaction(ctx.connection):
         catalog_store.insert_template(
@@ -64,10 +67,11 @@ def create_template(ctx: RequestCtx) -> ApiResponse:
 
 
 def put_template(ctx: RequestCtx) -> ApiResponse:
-    """整行替换修改；带 If-Match 时校验当前 ETag。"""
+    """整行替换修改；带 If-Match 时校验当前 ETag，合并后的 config 按插件 schema 校验。"""
     row = _require_template_row(ctx)
     check_if_match(ctx.headers.get("if-match"), content_etag(row))
     values = template_values(body_object(ctx), existing=row)
+    reject_schema_violation(ctx, values["plugin_id"], values["config"])
     with transaction(ctx.connection):
         updated = catalog_store.update_template(
             ctx.connection,

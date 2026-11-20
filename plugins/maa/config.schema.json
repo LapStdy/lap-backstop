@@ -24,6 +24,7 @@
     "adb_address": {
       "type": "string",
       "title": "模拟器 adb 地址",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}:[0-9]{1,5}$",
       "default": "127.0.0.1:16384"
     },
     "emulator_window_title": {
@@ -36,6 +37,7 @@
       "type": "string",
       "title": "游戏包名",
       "description": "用于判定游戏是否在前台",
+      "pattern": "^[A-Za-z0-9_.]+$",
       "default": "com.hypergryph.arknights"
     },
     "screen_size": {

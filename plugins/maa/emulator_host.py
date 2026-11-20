@@ -7,6 +7,7 @@ offline 条目（2026-11-08 实测）。模块只把一次动作发出去，不�
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Protocol
@@ -21,6 +22,10 @@ _MANAGER_NAME = "MuMuManager.exe"
 _ADB_NAME = "adb.exe"
 _MUMU_BIN_DIR = "nx_main"
 _LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
+# 包名与 adb 地址会作为设备端 shell 命令的参数：白名单核对挡在参数构造之前，
+# 即使 schema 校验被绕过（历史数据、登记行缺 schema）也不会把载荷拼进设备 shell。
+_PACKAGE_PATTERN = re.compile(r"[A-Za-z0-9_.]+")
+_ADDRESS_PATTERN = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}")
 
 
 class EmulatorHost(Protocol):
@@ -77,13 +82,21 @@ class WindowsEmulatorHost:
 
     def connect_adb(self) -> None:
         """先 kill-server 再 connect；两步都不看退出码，连不上由探测判定。"""
+        address = self._checked_address()
         self._run([str(self._adb), "kill-server"], _ADB_SECONDS, check=False)
-        self._run([str(self._adb), "connect", self._address], _ADB_SECONDS, check=False)
+        self._run([str(self._adb), "connect", address], _ADB_SECONDS, check=False)
 
     def is_package_running(self, package: str) -> bool:
         """pidof 有输出即算在跑；adb 失联按不在跑处理，交给拉起与超时路径。"""
         completed = self._run(
-            [str(self._adb), "-s", self._address, "shell", "pidof", package],
+            [
+                str(self._adb),
+                "-s",
+                self._checked_address(),
+                "shell",
+                "pidof",
+                self._checked_package(package),
+            ],
             _ADB_SECONDS,
             check=False,
         )
@@ -97,11 +110,11 @@ class WindowsEmulatorHost:
             [
                 str(self._adb),
                 "-s",
-                self._address,
+                self._checked_address(),
                 "shell",
                 "monkey",
                 "-p",
-                package,
+                self._checked_package(package),
                 "-c",
                 _LAUNCHER_CATEGORY,
                 "1",
@@ -113,17 +126,28 @@ class WindowsEmulatorHost:
     def stop_package(self, package: str) -> None:
         """am force-stop 结束应用；退出码不看，后面按前台与进程复判。"""
         self._run(
-            [str(self._adb), "-s", self._address, "shell", "am", "force-stop", package],
+            [
+                str(self._adb),
+                "-s",
+                self._checked_address(),
+                "shell",
+                "am",
+                "force-stop",
+                self._checked_package(package),
+            ],
             _GAME_SECONDS,
             check=False,
         )
 
     def disconnect_adb(self) -> None:
         """adb disconnect 指定地址；没有连接时命令本身也会成功返回。"""
-        self._run([str(self._adb), "disconnect", self._address], _ADB_SECONDS, check=False)
+        self._run(
+            [str(self._adb), "disconnect", self._checked_address()], _ADB_SECONDS, check=False
+        )
 
     def send_back(self) -> None:
         """发送系统返回键：命令构造与失败口径见 ``AdbBackSender``。"""
+        self._checked_address()
         AdbBackSender(adb_path=self._adb, address=self._address).send_back()
 
     def shutdown_instance(self, instance_index: int) -> None:
@@ -133,6 +157,18 @@ class WindowsEmulatorHost:
             _MANAGER_SECONDS,
             check=True,
         )
+
+    def _checked_package(self, package: str) -> str:
+        """包名白名单：不符按配置错误失败，不发起 adb 调用。"""
+        if _PACKAGE_PATTERN.fullmatch(package) is None:
+            raise OSError(f"配置不合法：game_package 不是包名形态：{package!r}")
+        return package
+
+    def _checked_address(self) -> str:
+        """adb 地址白名单：只认 IPv4:端口 形态，与 config.schema.json 的 pattern 一致。"""
+        if _ADDRESS_PATTERN.fullmatch(self._address) is None:
+            raise OSError(f"配置不合法：adb_address 不是 IPv4:端口 形态：{self._address!r}")
+        return self._address
 
     def _run(
         self,
