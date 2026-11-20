@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
+
 from contracts import (
-    CancelToken,
-    Clock,
     Logger,
     ScriptAdapter,
     ScriptHandle,
@@ -22,20 +23,33 @@ from storage.defaults import default
 _MAX_OBSERVATIONS = int(default("worker", "max_observations"))
 
 
+def _observe_interval() -> float:
+    """两次观察之间的等待秒数：取 worker.observe_interval_seconds，越界按配置校验拒绝。"""
+    seconds = float(default("worker", "observe_interval_seconds"))
+    if not 1 <= seconds <= 30:
+        raise ValueError("worker.observe_interval_seconds 必须在 1–30 之间")
+    return seconds
+
+
+_OBSERVE_INTERVAL_SECONDS = _observe_interval()
+
+
 class ScriptRun:
     """一次运行的脚本生命周期；只管脚本本身，不碰运行状态与租约。"""
 
     def __init__(
         self,
         script: ScriptAdapter,
-        clock: Clock,
-        cancel: CancelToken,
         log: Logger,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
+        """注入脚本适配器、日志出口与等待动作；时钟与取消令牌从运行上下文取。
+
+        等待动作缺省睡真实时间；测试注入推进虚拟时钟的动作（core_control 同款）。
+        """
         self._script = script
-        self._clock = clock
-        self._cancel = cancel
         self._log = log
+        self._sleep = time.sleep if sleep is None else sleep
 
     def launch(self, scope: RunScope) -> ScriptHandle:
         """按模板配置启动脚本，并把句柄记到运行范围上供停止与恢复使用。"""
@@ -51,20 +65,33 @@ class ScriptRun:
         return handle
 
     def wait(self, scope: RunScope, handle: ScriptHandle) -> ScriptObservation | None:
-        """观察脚本直到结束；观察次数用尽或到截止时间返回 None，由调用方按超时收尾。
+        """观察脚本直到结束；两次观察之间按配置间隔等待，到截止时间才返回 None。
 
+        返回 None 只表示到达截止时间，由调用方按超时收尾；观察次数预算
+        （worker.max_observations）只是软护栏：到量记一条 WARN，不结束观察。
         停机不提前退出：当前阶段要跑完写清阶段结论，阶段行不留半途（docs/08）；
         取消仍立即返回，取消优先于停机。
         """
-        for _ in range(_MAX_OBSERVATIONS):
+        observations = 0
+        while True:
             observation = self._script.observe(handle, scope.context)
             if observation.state is not ScriptState.RUNNING:
                 return observation
-            if self._cancel.is_cancelled():
+            if scope.context.cancel.is_cancelled():
                 return observation
-            if self._clock.utc_now() >= scope.context.deadline_at:
+            if scope.context.clock.utc_now() >= scope.context.deadline_at:
                 return None
-        return None
+            observations += 1
+            if observations == _MAX_OBSERVATIONS:
+                self._log.warn(
+                    {
+                        "event": "executor.observe_budget_exceeded",
+                        "run_id": scope.run_id,
+                        "observations": observations,
+                        "interval_seconds": _OBSERVE_INTERVAL_SECONDS,
+                    }
+                )
+            self._sleep(_OBSERVE_INTERVAL_SECONDS)
 
     def stop(self, scope: RunScope, *, graceful: bool = False) -> None:
         """停止脚本并清空句柄；取消时先 graceful，插件没接受再 force。失败只记 WARN。"""

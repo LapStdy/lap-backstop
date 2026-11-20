@@ -146,6 +146,8 @@ def test_shutdown_during_execution_writes_interrupted_and_keeps_lease(
             data_root=tmp_path,
             disk_free=lambda: _STABLE_DISK_FREE,
             shutdown=stop.is_set,
+            # 脚本一直报运行中：观察等待推进虚拟时钟，让执行阶段跑到截止时间收口。
+            sleep=lambda seconds: clock.advance(timedelta(seconds=seconds)),
         )
         tick_and_settle(supervisor)
 

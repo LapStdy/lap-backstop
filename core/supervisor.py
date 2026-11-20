@@ -64,6 +64,8 @@ class SupervisorOptions:
     disk_free: Callable[[], int | None] | None = None
     shutdown: Callable[[], bool] | None = None
     abort_workers: Callable[[Sequence[str]], None] | None = None
+    # 观察间隔的等待动作；生产睡真实时间，测试推进虚拟时钟（core_control 同款）。
+    sleep: Callable[[float], None] | None = None
 
 
 def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
@@ -86,6 +88,9 @@ def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
     abort_workers = options.get("abort_workers")
     if abort_workers is not None and not callable(abort_workers):
         raise TypeError("abort_workers 必须可调用")
+    sleep = options.get("sleep")
+    if sleep is not None and not callable(sleep):
+        raise TypeError("sleep 必须可调用")
     return SupervisorOptions(
         data_root=data_root,
         # Logger 是结构化 Protocol，无运行时判别可用；上面已按 error 方法鸭子校验。
@@ -93,6 +98,7 @@ def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
         disk_free=disk_free,
         shutdown=shutdown,
         abort_workers=abort_workers,
+        sleep=cast("Callable[[float], None] | None", sleep),
     )
 
 
@@ -182,10 +188,7 @@ class Supervisor:
                 registry=self._registry,
                 clock=self._clock,
                 database=self._database,
-                data_root=self._options.data_root,
-                log=self._log,
-                shutdown=self._shutdown,
-                abort_workers=self._options.abort_workers,
+                options=self._options,
                 emit_global=self._emit_global,
             )
         )
