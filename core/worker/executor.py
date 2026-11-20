@@ -49,13 +49,15 @@ _TERMINAL_BY_VERDICT: Mapping[VerdictStatus, RunState] = {
 
 @dataclass(frozen=True, slots=True)
 class ExecutorOptions:
-    """执行器的注入点：数据根、日志出口、保温窗口、取消标记与停机信号。"""
+    """执行器的注入点：数据根、日志出口、保温窗口、取消标记、停机信号与观察等待动作。"""
 
     data_root: Path
     log: Logger | None = None
     keep_warm_minutes: int = 0
     cancel: CancelToken | None = None
     shutdown: Callable[[], bool] | None = None
+    # 观察间隔的等待动作；生产睡真实时间，测试推进虚拟时钟（core_control 同款）。
+    sleep: Callable[[float], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +130,7 @@ class WorkerExecutor:
         self._leases = services.leases
         self._phases = services.phases
         self._verdicts = services.verdicts
-        self._settlement = RunSettlement(services, cancel, shutdown)
+        self._settlement = RunSettlement(services, cancel, shutdown, options.sleep)
         self._projector = ConfigProjector(registry, services, self._settlement)
         self._scopes = RunScopeFactory(services, registry, options.data_root, cancel)
 

@@ -250,6 +250,7 @@ def test_missing_template_marks_run_failed_with_config_error(
 def test_unfinished_script_ends_with_deadline_not_hung(
     env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
 ) -> None:
+    """迟迟不结束的脚本观察到虚拟截止时间才按 E_DEADLINE 收口，不再靠观察次数用尽。"""
     connection, clock, runs, data_root = env
     run_id = prepare_run(connection, runs, "instant")
     registry = PluginRegistry()
@@ -262,7 +263,13 @@ def test_unfinished_script_ends_with_deadline_not_hung(
         )
     )
     result = WorkerExecutor(
-        connection, clock, registry, ExecutorOptions(data_root=data_root)
+        connection,
+        clock,
+        registry,
+        ExecutorOptions(
+            data_root=data_root,
+            sleep=lambda seconds: clock.advance(timedelta(seconds=seconds)),
+        ),
     ).execute(run_id)
     assert result.state is RunState.FAILED
     assert result.error_code == "E_DEADLINE"

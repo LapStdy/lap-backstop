@@ -42,6 +42,7 @@ class RunSettlement:
         services: ExecutorServices,
         cancel: CancelToken,
         shutdown: Callable[[], bool],
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._runs = services.runs
         self._phases = services.phases
@@ -52,6 +53,7 @@ class RunSettlement:
         self._log = services.log
         self._cancel = cancel
         self._shutdown = shutdown
+        self._sleep = sleep
 
     def drain_requested(self) -> bool:
         """停机已请求且用户取消没有同时置位：取消优先于停机（ADR 0007）。"""
@@ -93,7 +95,7 @@ class RunSettlement:
 
     def script_runner(self, scope: RunScope) -> ScriptRun:
         """按运行范围组装脚本生命周期对象：它只持有引用，构造无副作用。"""
-        return ScriptRun(scope.script, self._clock, self._cancel, self._log)
+        return ScriptRun(scope.script, self._log, self._sleep)
 
     def stop_script(self, scope: RunScope, *, graceful: bool = False) -> None:
         """停止脚本并清空句柄；取消时先 graceful，插件没接受再 force。失败只记 WARN。"""

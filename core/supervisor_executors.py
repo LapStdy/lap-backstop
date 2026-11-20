@@ -12,11 +12,12 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from contracts import Clock, EventType, Logger
 from core.jobs.errors import RunNotFoundError
 from core.jobs.run_service import JobRunService
+from core.logging import NullLogger
 from core.plugins.registry import PluginRegistry
 from core.resources.errors import ResourceBusyError
 from core.supervisor_shutdown import ShutdownAbort
@@ -25,20 +26,20 @@ from storage import open_database
 from storage.repositories.events import EventLog
 from storage.repositories.job_templates import JobTemplateRepository
 
+if TYPE_CHECKING:
+    from core.supervisor import SupervisorOptions
+
 
 @dataclass(frozen=True, slots=True)
 class ExecutorSupervisionDeps:
-    """执行线程看护的协作对象：运行与模板仓储、注册表、时钟、库路径与终止入口。"""
+    """执行线程看护的协作对象：运行与模板仓储、注册表、时钟、库路径与装配选项。"""
 
     runs: JobRunService
     templates: JobTemplateRepository
     registry: PluginRegistry
     clock: Clock
     database: Path
-    data_root: Path
-    log: Logger
-    shutdown: Callable[[], bool]
-    abort_workers: Callable[[Sequence[str]], None] | None
+    options: SupervisorOptions
     emit_global: Callable[[str, Mapping[str, Any]], None]
 
 
@@ -51,9 +52,12 @@ class ExecutorSupervision:
         self._registry = deps.registry
         self._clock = deps.clock
         self._database = deps.database
-        self._data_root = deps.data_root
-        self._log = deps.log
-        self._shutdown = deps.shutdown
+        self._data_root = deps.options.data_root
+        self._log: Logger = NullLogger() if deps.options.log is None else deps.options.log
+        self._shutdown: Callable[[], bool] = (
+            (lambda: False) if deps.options.shutdown is None else deps.options.shutdown
+        )
+        self._sleep = deps.options.sleep
         self._emit_global = deps.emit_global
         # 执行线程的登记与取消标记共用一把锁：登记随派发建立、随线程收尾注销，
         # tick 查重、请求线程置位、停机收尾 join 互不交错。
@@ -63,9 +67,9 @@ class ExecutorSupervision:
         # 宽限到点的强制终止件：serve 装配时传宿主的 abort_workers 作终止入口；
         # 未注入或非停机退场时，宽限到点只继续等待，不碰 worker 进程。
         self._shutdown_abort = ShutdownAbort(
-            log=deps.log,
+            log=self._log,
             resolve_plugin=self._plugin_of,
-            abort=deps.abort_workers,
+            abort=deps.options.abort_workers,
             emit=deps.emit_global,
         )
 
@@ -203,6 +207,7 @@ class ExecutorSupervision:
                     keep_warm_minutes=keep_warm,
                     cancel=cancel,
                     shutdown=self._shutdown,
+                    sleep=self._sleep,
                 ),
             )
             try:
