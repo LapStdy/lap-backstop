@@ -254,13 +254,13 @@ def test_two_environments_run_concurrently_and_same_env_second_is_rejected(
     third = _create_run(runs, TEMPLATE_A, key="env-a-2")
     supervisor.tick()
 
-    def third_rejected() -> bool:
-        return any(
-            entry.get("event") == "supervisor.resource_busy" and entry.get("run_id") == third
-            for entry in _log_entries(log_path)
-        )
-
-    _wait_until(third_rejected)
+    skips = [
+        entry
+        for entry in _log_entries(log_path)
+        if entry.get("event") == "dispatch.candidate_skipped_busy" and entry.get("run_id") == third
+    ]
+    assert len(skips) == 1
+    assert skips[0]["environment_id"] == ENV_A
     assert runs.get(third).state is RunState.QUEUED, "同环境第二运行应被租约容量拒绝"
     assert "resource.leased" not in [event.type for event in runs.events(third)]
 

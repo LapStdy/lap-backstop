@@ -39,8 +39,10 @@ from core.supervisor_leases import LeaseSupervision, LeaseSupervisionDeps
 from core.supervisor_recovery import StartupRecovery, retry_due, scheduled_due
 from core.supervisor_routing import (
     ROUTE_WINDOW,
+    CandidateSources,
     RouteAnnouncer,
-    RouteCandidate,
+    busy_environments,
+    dispatch_candidates,
     route_dispatch,
 )
 from storage import open_database
@@ -345,11 +347,16 @@ class Supervisor:
         路由只作用于排队候选（docs/05 多插件路由与降级）：降级插件的运行让位给可用
         插件的运行，全部降级时不派发并留事件；waiting 与 recovering 仍按原有顺序推进。
         已有执行线程在推进的运行不重复派发，不出现两个线程同时推一次运行（docs/08）。
+        目标环境已有活跃租约的排队候选本轮让位（docs/09 资源租约）：认租必然失败，
+        跳过它才不会让单个候选堵住唯一派发位，其余可派运行照常推进。
         """
         queued = self._runs.next_queued(limit=ROUTE_WINDOW)
         if queued:
+            busy = busy_environments(self._leases)
+            sources = CandidateSources(self._executors.is_inflight, self._templates, self._log)
             decision = route_dispatch(
-                self._queued_candidates(queued), self._registry.degradation_reason
+                dispatch_candidates(queued, busy, sources),
+                self._registry.degradation_reason,
             )
             self._route_announcer.record(decision)
             if decision.chosen is not None:
@@ -369,20 +376,6 @@ class Supervisor:
             if due_retry and not self._executors.is_inflight(run.id):
                 self._execute(run)
                 return
-
-    def _queued_candidates(self, queued: tuple[JobRunRecord, ...]) -> tuple[RouteCandidate, ...]:
-        """把排队运行映射成路由候选；模板缺失按空插件 id 交执行器按配置错误收尾。
-
-        已有执行线程在推进的运行不进候选：同一段派发里不重复启动一次运行（docs/08）。
-        """
-        candidates: list[RouteCandidate] = []
-        for run in queued:
-            if self._executors.is_inflight(run.id):
-                continue
-            template = self._templates.get(run.template_id)
-            plugin_id = template.plugin_id if template is not None else ""
-            candidates.append(RouteCandidate(run=run, plugin_id=plugin_id))
-        return tuple(candidates)
 
     def _execute(self, run: JobRunRecord) -> None:
         """为运行派一个执行线程：tick 只登记与启动，不等执行（docs/08 停机与阶段边界）。
