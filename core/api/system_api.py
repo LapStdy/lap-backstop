@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from contracts import ContractError, ErrorCode
 from core.api import registry_store, resource_store, run_store, store
 from core.api.ctx import RequestCtx
 from core.api.version import executable_version
 from core.api.wire import ApiResponse
 from storage.db.transaction import transaction
+from storage.repositories.config_export import SECRET_SETTING_KEYS
 
 
 def health(ctx: RequestCtx) -> ApiResponse:
@@ -39,16 +42,35 @@ def get_status(ctx: RequestCtx) -> ApiResponse:
 
 
 def get_settings(ctx: RequestCtx) -> ApiResponse:
-    """全部配置项，value 按落库 JSON 原样返回。"""
-    return ApiResponse(status=200, payload={"settings": store.all_settings(ctx.connection)})
+    """全部配置项；凭据键只回键名、值为 null（docs/03：token 不回显）。"""
+    settings = _mask_secret_values(store.all_settings(ctx.connection))
+    return ApiResponse(status=200, payload={"settings": settings})
+
+
+def _mask_secret_values(settings: dict[str, Any]) -> dict[str, Any]:
+    """GET/PUT /settings 的应答投影：凭据键的值置 null、键名保留。
+
+    清单与配置导出同源（SECRET_SETTING_KEYS），两处口径不漂移；投影只发生在
+    端点应答这一层，鉴权、通知、deadman 等内部读取仍走 all_settings 拿原值。
+    """
+    return {key: None if key in SECRET_SETTING_KEYS else value for key, value in settings.items()}
 
 
 def put_settings(ctx: RequestCtx) -> ApiResponse:
-    """整批写入配置项并回读全量，写后即可见。"""
+    """整批写入配置项并按 GET 口径回读全量，写后即可见。
+
+    凭据键的 null 是 GET 遮蔽应答的占位，不是新值：客户端把 GET 结果原样
+    PUT 回来时跳过这些键，避免把 null 落库清空 token 致全部请求 401。
+    """
     if not isinstance(ctx.body, dict):
         raise ContractError(ErrorCode.BAD_REQUEST, "settings 请求体必须是 JSON 对象")
+    values = {
+        key: value
+        for key, value in ctx.body.items()
+        if not (key in SECRET_SETTING_KEYS and value is None)
+    }
     with transaction(ctx.connection):
-        store.put_settings(ctx.connection, ctx.body, at=ctx.clock.utc_now())
+        store.put_settings(ctx.connection, values, at=ctx.clock.utc_now())
     return get_settings(ctx)
 
 
