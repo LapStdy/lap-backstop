@@ -1,4 +1,5 @@
-"""docs/11「规模上限」的机械检查：扫 core/、storage/、contracts/、tests/、scripts/ 全部 .py。
+"""docs/11「规模上限」的机械检查：扫 core/、storage/、contracts/、tests/、scripts/、
+plugins/ 全部 .py。
 
 口径：函数行数按 ast 节点首尾行计（含 def/class 行与 docstring），嵌套函数
 另立条目、限定名 ``Class.method`` 形式；参数个数含仅位置、仅关键字与
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_SCAN_ROOTS = ("core", "storage", "contracts", "tests", "scripts")
+_SCAN_ROOTS = ("core", "storage", "contracts", "tests", "scripts", "plugins")
 
 FUNCTION_MAX_LINES = 50
 FUNCTION_MAX_PARAMS = 4
@@ -98,7 +99,7 @@ def scan_source(source: str, path: str) -> tuple[Violation, ...]:
 
 
 def scan_repo(root: Path) -> tuple[Violation, ...]:
-    """扫仓库五个根的全部 .py，返回全部超限项；顺序稳定，失败输出可 diff。"""
+    """扫仓库六个根的全部 .py，返回全部超限项；顺序稳定，失败输出可 diff。"""
     violations: list[Violation] = []
     for path in _py_files(root):
         source = path.read_text(encoding="utf-8")
@@ -107,7 +108,7 @@ def scan_repo(root: Path) -> tuple[Violation, ...]:
 
 
 def _py_files(root: Path) -> tuple[Path, ...]:
-    """按固定顺序收集五个根下的全部 .py 文件。"""
+    """按固定顺序收集六个根下的全部 .py 文件。"""
     return tuple(path for subdir in _SCAN_ROOTS for path in sorted((root / subdir).rglob("*.py")))
 
 
@@ -256,8 +257,8 @@ def test_allowlist_entries_complete_fields_explicit_keys_no_wildcards() -> None:
 
 def test_py_files_covers_all_scan_roots() -> None:
     relatives = {p.relative_to(_REPO_ROOT).as_posix() for p in _py_files(_REPO_ROOT)}
-    assert relatives, "五个根下应至少收集到一个 .py 文件"
-    for subdir in ("core", "storage", "contracts", "tests", "scripts"):
+    assert relatives, "六个根下应至少收集到一个 .py 文件"
+    for subdir in ("core", "storage", "contracts", "tests", "scripts", "plugins"):
         assert any(rel.startswith(f"{subdir}/") for rel in relatives), subdir
     assert all(rel.split("/")[0] in _SCAN_ROOTS for rel in relatives)
 

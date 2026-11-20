@@ -26,8 +26,13 @@ from contracts import (
     RunContext,
 )
 from plugins.maa.capabilities.page_gate import PageGate
+from plugins.maa.capabilities.probe_rules import (
+    expected_size,
+    instance_verdict,
+    probe_result,
+    window_missing_probe,
+)
 from plugins.maa.emulator_host import EmulatorHost, WindowsEmulatorHost
-from plugins.maa.mumu_instance import MumuInstance
 from plugins.maa.vision.clicker import AdbClicker
 from plugins.maa.vision.frames import AdbFrameSource, FrameSource
 from plugins.maa.vision.judge import HomeJudge
@@ -40,13 +45,12 @@ from plugins.maa.vision.navigation import (
     ensure_home,
 )
 from plugins.maa.vision.readiness import LoginPorts, drive_login
-from plugins.maa.windows_host import MachineHost, ScreenSize, WindowsMachineHost
+from plugins.maa.windows_host import MachineHost, WindowsMachineHost
 
 _DEFAULT_MUMU_DIR = "H:/MuMuPlayer"
 _DEFAULT_ADB_ADDRESS = "127.0.0.1:16384"
 _DEFAULT_WINDOW_TITLE = "MuMu"
 _DEFAULT_GAME_PACKAGE = "com.hypergryph.arknights"
-_DEFAULT_SCREEN_SIZE = "1280x720"
 _DEFAULT_MUMU_BOOT_SECONDS = 180.0
 _DEFAULT_GAME_LAUNCH_SECONDS = 60.0
 _DEFAULT_INSTANCE_INDEX = 0
@@ -82,45 +86,41 @@ class MaaEnvironment:
         host = self._host_for(config)
         index = _instance_index(config)
         instance = host.instance_state(index)
-        early = _instance_verdict(instance, index)
+        early = instance_verdict(instance, index)
         if early is not None:
-            return _probe(ctx, early[0], early[1])
-        title = _find_window(host.window_titles(), _text(config, "emulator_window_title"))
+            return probe_result(ctx, early[0], early[1])
+        needle = _text(config, "emulator_window_title")
+        title = _find_window(host.window_titles(), needle)
         if title is None:
-            if instance is not None:
-                return _probe(
-                    ctx, EnvironmentState.BOOTING, f"实例 index {index} 已启动，窗口未出现"
-                )
-            needle = _text(config, "emulator_window_title")
-            return _probe(
-                ctx, EnvironmentState.OFF, f"模拟器窗口不存在：未找到标题含「{needle}」的窗口"
-            )
+            return window_missing_probe(ctx, index, instance, needle)
         address = _text(config, "adb_address")
         adb_state = host.adb_device_state()
         if adb_state == _ADB_ABSENT:
-            return _probe(
+            return probe_result(
                 ctx,
                 EnvironmentState.BOOTING,
                 f"模拟器窗口存在，adb 未连接：{address} 不在 adb devices 中",
             )
         if adb_state != _ADB_DEVICE:
-            return _probe(ctx, EnvironmentState.DEGRADED, f"adb 设备不可用：{adb_state}")
+            return probe_result(ctx, EnvironmentState.DEGRADED, f"adb 设备不可用：{adb_state}")
         size = host.screencap_size()
         if size is None:
-            return _probe(ctx, EnvironmentState.DEGRADED, "adb 在线但截图失败")
+            return probe_result(ctx, EnvironmentState.DEGRADED, "adb 在线但截图失败")
         game = _text(config, "game_package")
         package = host.foreground_package()
         if package != game:
-            return _probe(ctx, EnvironmentState.DEGRADED, f"游戏未在前台：当前 {package or '未知'}")
-        expected = _expected_size(config)
+            return probe_result(
+                ctx, EnvironmentState.DEGRADED, f"游戏未在前台：当前 {package or '未知'}"
+            )
+        expected = expected_size(config)
         if (size.width, size.height) != (expected.width, expected.height):
-            return _probe(
+            return probe_result(
                 ctx,
                 EnvironmentState.FAILED,
                 f"分辨率不符：截图 {size.width}x{size.height}，"
                 f"期望 {expected.width}x{expected.height}",
             )
-        return _probe(
+        return probe_result(
             ctx,
             EnvironmentState.READY,
             f"环境就绪：{address} 在线，{game} 前台，截图 {size.width}x{size.height}",
@@ -349,25 +349,6 @@ class MaaEnvironment:
         return host.foreground_package() == game
 
 
-def _probe(ctx: RunContext, state: EnvironmentState, detail: str) -> EnvironmentProbe:
-    """构造带注入时钟时间戳的探测结果。"""
-    return EnvironmentProbe(state=state, detail=detail, observed_at=ctx.clock.utc_now())
-
-
-def _instance_verdict(
-    instance: MumuInstance | None,
-    index: int,
-) -> tuple[EnvironmentState, str] | None:
-    """实例状态先判：未启动、Android 未启动完成都轮不到窗口与 adb 判据。"""
-    if instance is None:
-        return None
-    if not instance.is_process_started:
-        return EnvironmentState.OFF, f"模拟器实例未启动：index {index}（{instance.name}）"
-    if not instance.is_android_started:
-        return EnvironmentState.BOOTING, f"实例 index {index} 已启动，Android 未启动完成"
-    return None
-
-
 def _failure(ctx: RunContext, started_at: datetime, code: str, detail: str) -> PhaseResult:
     """构造带错误码与起止时刻的准备失败结果。"""
     return PhaseResult(
@@ -462,26 +443,6 @@ def _instance_index(config: Mapping[str, Any]) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return _DEFAULT_INSTANCE_INDEX
     return value
-
-
-def _expected_size(config: Mapping[str, Any]) -> ScreenSize:
-    """解析「宽x高」形式的分辨率；写法非法时退回默认值，避免探测因配置崩掉。"""
-    text = str(config.get("screen_size", _DEFAULT_SCREEN_SIZE))
-    width_text, separator, height_text = text.partition("x")
-    if not separator:
-        return _default_size()
-    try:
-        width, height = int(width_text), int(height_text)
-    except ValueError:
-        return _default_size()
-    if width <= 0 or height <= 0:
-        return _default_size()
-    return ScreenSize(width=width, height=height)
-
-
-def _default_size() -> ScreenSize:
-    """默认分辨率：方舟横屏 1280x720。"""
-    return ScreenSize(width=1280, height=720)
 
 
 def _build_host(config: Mapping[str, Any]) -> MachineHost:
