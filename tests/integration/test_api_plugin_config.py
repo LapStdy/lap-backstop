@@ -30,7 +30,10 @@ SCHEMA = {
 
 @pytest.fixture
 def database(tmp_path: Path) -> Iterator[Path]:
-    path = tmp_path / "state.db"
+    # 库放在 data/ 下：data_root 的父目录才是插件根（docs/08 路径布局），包级
+    # schema 用例要在 tmp_path/plugins 放包文件。
+    path = tmp_path / "data" / "state.db"
+    path.parent.mkdir(parents=True)
     connection = open_database(path)
     try:
         migrate(connection)
@@ -182,6 +185,61 @@ def test_put_of_unknown_plugin_is_not_found(app: ApiApp) -> None:
     response = call(app, "PUT", config_path("missing"), CallOptions(body={}))
     assert response.status == 404
     assert body_of(response)["error"]["code"] == "E_NOT_FOUND"
+
+
+def insert_plugin(database: Path, plugin_id: str, schema: dict[str, Any]) -> None:
+    connection: sqlite3.Connection = open_database(database)
+    try:
+        connection.execute(
+            "INSERT INTO plugins (id, name, version, api_version, capabilities, "
+            "config_schema, error_map, requirements, enabled, installed_at) VALUES "
+            "(?, 'P', '1.0.0', 1, '[]', ?, '{}', '{}', 1, ?)",
+            (plugin_id, json.dumps(schema), NOW.isoformat()),
+        )
+    finally:
+        connection.close()
+
+
+def test_put_config_rejects_schema_violation(app: ApiApp, database: Path) -> None:
+    response = call(app, "PUT", config_path(), CallOptions(body={"path": 123}))
+    assert response.status == 400
+    assert body_of(response)["error"]["code"] == "E_CONFIG"
+    assert "path" in body_of(response)["error"]["message"]
+    # 校验失败不落库：回读仍是旧配置，变更账也没有新行。
+    assert call(app, "GET", config_path()).payload == {"config": {}, "revision": 0}
+    assert revisions(database) == []
+
+
+def test_put_config_accepts_valid_config(app: ApiApp) -> None:
+    payload = {"path": "D:/MAA"}
+    response = call(app, "PUT", config_path(), CallOptions(body=payload))
+    assert response.status == 200
+    assert body_of(response) == {"config": payload, "revision": 1}
+    assert call(app, "GET", config_path()).payload == {"config": payload, "revision": 1}
+
+
+def test_put_config_prefers_package_schema_over_registry_row(app: ApiApp, tmp_path: Path) -> None:
+    # schema 真源在插件包内：包文件与登记行同存时以包文件为准。
+    package_dir = tmp_path / "plugins" / PLUGIN_ID
+    package_dir.mkdir(parents=True)
+    (package_dir / "config.schema.json").write_text(
+        json.dumps({"type": "object", "properties": {"path": {"type": "integer"}}}),
+        encoding="utf-8",
+    )
+    rejected = call(app, "PUT", config_path(), CallOptions(body={"path": "D:/MAA"}))
+    assert rejected.status == 400
+    assert body_of(rejected)["error"]["code"] == "E_CONFIG"
+    accepted = call(app, "PUT", config_path(), CallOptions(body={"path": 1}))
+    assert accepted.status == 200
+    assert body_of(accepted) == {"config": {"path": 1}, "revision": 1}
+
+
+def test_plugin_without_schema_skips_validation(app: ApiApp, database: Path) -> None:
+    insert_plugin(database, "loose", {})
+    payload = {"anything": [1, 2, 3], "deeper": {"keep": True}}
+    response = call(app, "PUT", config_path("loose"), CallOptions(body=payload))
+    assert response.status == 200
+    assert body_of(response) == {"config": payload, "revision": 1}
 
 
 @pytest.mark.parametrize(

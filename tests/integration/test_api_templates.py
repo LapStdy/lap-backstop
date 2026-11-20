@@ -196,6 +196,54 @@ def test_create_rejects_bad_payload_shape(app: ApiApp) -> None:
     assert call(app, "POST", "/api/v1/job-templates", CallOptions(body={"name": "x"})).status == 400
 
 
+def test_template_config_validated_against_plugin_schema(tmp_path: Path) -> None:
+    """config 按 plugin_id 对应的插件 schema 校验：不过 400 E_CONFIG 且不落库。"""
+    database = tmp_path / "state.db"
+    connection = open_database(database)
+    try:
+        migrate(connection)
+        put_settings(connection, {TOKEN_KEY: TOKEN}, at=NOW)
+        schema = {
+            "type": "object",
+            "required": ["scenario"],
+            "properties": {"scenario": {"type": "string"}},
+        }
+        connection.execute(
+            "INSERT INTO plugins (id, name, version, api_version, capabilities, "
+            "config_schema, error_map, requirements, enabled, installed_at) VALUES "
+            "(?, 'Fake', '1.0.0', 1, '[]', ?, '{}', '{}', 1, ?)",
+            ("fake", json.dumps(schema), NOW.isoformat()),
+        )
+    finally:
+        connection.close()
+    template_app = ApiApp(database, clock=VirtualClock(NOW))
+    bad = call(
+        template_app, "POST", "/api/v1/job-templates", CallOptions(body={**MINIMAL, "config": {}})
+    )
+    assert bad.status == 400
+    assert error_code_of(bad) == "E_CONFIG"
+    assert "scenario" in error_message_of(bad)
+    assert call(template_app, "GET", "/api/v1/job-templates").payload == {"job_templates": []}
+    good = call(
+        template_app,
+        "POST",
+        "/api/v1/job-templates",
+        CallOptions(body={**MINIMAL, "config": {"scenario": "instant"}}),
+    )
+    assert good.status == 201
+    template_id = str(body_of(good)["job_template"]["id"])
+    bad_put = call(
+        template_app,
+        "PUT",
+        f"/api/v1/job-templates/{template_id}",
+        CallOptions(body={"config": {"scenario": 7}}),
+    )
+    assert bad_put.status == 400
+    assert error_code_of(bad_put) == "E_CONFIG"
+    kept = call(template_app, "GET", f"/api/v1/job-templates/{template_id}")
+    assert body_of(kept)["job_template"]["config"] == {"scenario": "instant"}
+
+
 def test_put_merges_and_enforces_if_match(app: ApiApp) -> None:
     created = call(app, "POST", "/api/v1/job-templates", CallOptions(body=MINIMAL))
     template_id = str(body_of(created)["job_template"]["id"])

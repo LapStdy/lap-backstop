@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, TypedDict
 
 from storage.repositories.sql import optional_str
@@ -88,6 +89,34 @@ def plugin_row(connection: sqlite3.Connection, plugin_id: str) -> PluginJson | N
     """按 id 取插件；不存在返回 None。"""
     row = connection.execute(f"{_PLUGIN_QUERY} WHERE id = ?", (plugin_id,)).fetchone()
     return None if row is None else _plugin_json(row)
+
+
+def config_schema(
+    connection: sqlite3.Connection,
+    plugin_id: str,
+    plugins_root: Path,
+) -> Mapping[str, Any] | None:
+    """插件配置 schema：包内 config.schema.json 为准，缺失时回退登记行。
+
+    生产库的 plugins 表没有登记写入，包文件是常态来源；登记行只是插件不在
+    包目录时的兜底。包文件读不到或 JSON 损坏都按缺失处理，两处都没有返回
+    None，调用方跳过校验、保持旧行为。
+    """
+    package = _package_schema(plugins_root, plugin_id)
+    if package is not None:
+        return package
+    row = plugin_row(connection, plugin_id)
+    return None if row is None else row["config_schema"]
+
+
+def _package_schema(plugins_root: Path, plugin_id: str) -> Mapping[str, Any] | None:
+    """读包内 schema 文件；损坏的 JSON 按 schema 缺失处理，保存不因宿主文件故障中断。"""
+    path = plugins_root / plugin_id / "config.schema.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, Mapping) else None
 
 
 def _plugin_json(row: sqlite3.Row) -> PluginJson:
