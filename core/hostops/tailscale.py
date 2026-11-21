@@ -17,19 +17,19 @@ from datetime import datetime
 from typing import Any
 
 from contracts import EventType, Logger
+from core.listen_policy import (
+    REMOTE_ENABLED_KEY,
+    TAILNET_IPV4_NETWORK,
+    listen_remote_enabled_problem,
+)
 from storage.defaults import default
 from storage.repositories.events import EventLog
 
 STATUS_COMMAND = ("tailscale", "status", "--json")
 RUNNING_STATE = "Running"
-# tailnet 地址的固定网段（docs/08）：只认这段里的 IPv4，局域网与公网地址不监听。
-TAILNET_IPV4_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 # 探测必须限时（docs/11 外部调用带超时）；命令缺失或超时按 -1 处理。
 PROBE_TIMEOUT_SECONDS = 10.0
 _COMMAND_MISSING_EXIT = -1
-
-# settings 键与缺省值基线（config/defaults.toml [api] 段）。
-REMOTE_ENABLED_KEY = "api.remote_enabled"
 
 # host.event 的 event 字段取值（注册表见 docs/03）；事件名属主在本模块。
 TAILSCALE_DOWN_EVENT = "host.tailscale_down"
@@ -80,8 +80,9 @@ def remote_listen_plan(
         ValueError: api.remote_enabled 不是布尔值。
     """
     enabled = settings.get(REMOTE_ENABLED_KEY, default("api", "remote_enabled"))
-    if not isinstance(enabled, bool):
-        raise ValueError(f"{REMOTE_ENABLED_KEY} 必须是布尔值")
+    problem = listen_remote_enabled_problem(enabled)
+    if problem is not None:
+        raise ValueError(problem)
     if not enabled:
         return (), None
     status = probe(runner)

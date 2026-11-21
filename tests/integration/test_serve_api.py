@@ -226,6 +226,35 @@ def test_serve_rejects_invalid_port_config(tmp_path: Path) -> None:
     assert not (root / "run" / instance.LOCK_FILENAME).exists()
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "localhost", "192.168.1.9", "203.0.113.7"])
+def test_out_of_policy_api_host_rejects_startup(tmp_path: Path, host: str) -> None:
+    root = tmp_path / "data"
+    configure(root, {TOKEN_KEY: TOKEN, "api.host": host, "api.port": 0})
+    logger = RecordingLogger()
+    listening: list[tuple[str, int]] = []
+
+    def on_listening(bound_host: str, bound_port: int) -> None:
+        listening.append((bound_host, bound_port))
+
+    assert run_serve(root, serve_options(log=logger, on_api_listening=on_listening)) == 1
+    invalid = [line for line in logger.lines if line.get("event") == "serve.api_config_invalid"]
+    assert len(invalid) == 1
+    assert "api.host" in str(invalid[0].get("error"))
+    assert listening == []
+    assert "serve.api_listening" not in logger.events()
+    assert not (root / "run" / instance.LOCK_FILENAME).exists()
+
+
+@pytest.mark.parametrize("host", [123, ""])
+def test_non_string_api_host_still_rejects_startup(tmp_path: Path, host: object) -> None:
+    root = tmp_path / "data"
+    configure(root, {TOKEN_KEY: TOKEN, "api.host": host, "api.port": 0})
+    logger = RecordingLogger()
+    assert run_serve(root, serve_options(log=logger)) == 1
+    assert "serve.api_config_invalid" in logger.events()
+    assert not (root / "run" / instance.LOCK_FILENAME).exists()
+
+
 def test_serve_port_conflict_exits_4_and_records_event(data_root: Path) -> None:
     blocker = socket.socket()
     blocker.bind(("127.0.0.1", 0))

@@ -33,11 +33,10 @@ from core.hostops.serve_events import _record_events
 from core.hostops.serve_loop import _active_runs
 from core.hostops.serve_options import ServeOptions
 from core.jobs.run_service import JobRunService
+from core.listen_policy import API_HOST_KEY, API_PORT_KEY, listen_host_problem, listen_port_problem
 from storage import open_database
 
 PORT_CONFLICT_EVENT = "core.port_conflict"
-API_HOST_KEY = "api.host"
-API_PORT_KEY = "api.port"
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,15 +170,20 @@ def _bind_api(
 
 
 def _api_listen(settings: Mapping[str, Any]) -> tuple[str, int]:
-    """读监听地址设置；缺项用默认值，取值非法按坏配置拒绝启动并指出键名。
+    """读监听地址设置；缺项用默认值，取值非法或越出监听面按坏配置拒绝启动。
+
+    判定与文案同 PUT /settings 的保存期校验（core.listen_policy）：坏值无论
+    从哪条路进库，启动都在这里被拦下。
 
     Raises:
-        ValueError: api.host 或 api.port 的类型或取值范围不合法。
+        ValueError: api.host 的类型或监听面越界，或 api.port 的类型与范围不合法。
     """
     host = settings.get(API_HOST_KEY, DEFAULT_HOST)
     port = settings.get(API_PORT_KEY, DEFAULT_PORT)
-    if not isinstance(host, str) or not host:
-        raise ValueError(f"{API_HOST_KEY} 必须是非空字符串")
-    if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
-        raise ValueError(f"{API_PORT_KEY} 必须是 0 到 65535 的整数")
+    host_problem = listen_host_problem(host)
+    if host_problem is not None:
+        raise ValueError(host_problem)
+    port_problem = listen_port_problem(port)
+    if port_problem is not None:
+        raise ValueError(port_problem)
     return host, port

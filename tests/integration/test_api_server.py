@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import socket
+import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -138,6 +141,84 @@ def test_malformed_content_length_rejected(server: ApiServer) -> None:
         sock.sendall(raw)
         status_line = sock.recv(1024).decode("utf-8", errors="replace")
     assert status_line.startswith("HTTP/1.0 400"), status_line
+
+
+class RecordingLogger:
+    """收下全部日志行的测试替身。"""
+
+    def __init__(self) -> None:
+        self.lines: list[dict[str, Any]] = []
+
+    def debug(self, fields: Mapping[str, Any]) -> None:
+        self.lines.append(dict(fields))
+
+    def info(self, fields: Mapping[str, Any]) -> None:
+        self.lines.append(dict(fields))
+
+    def warn(self, fields: Mapping[str, Any]) -> None:
+        self.lines.append(dict(fields))
+
+    def error(self, fields: Mapping[str, Any]) -> None:
+        self.lines.append(dict(fields))
+
+    def events(self) -> list[str]:
+        return [str(line.get("event")) for line in self.lines]
+
+
+def wait_for_log_event(logger: RecordingLogger, event: str) -> None:
+    """有界轮询结构化日志（≤5 秒、20 毫秒间隔）；超时按断言失败处理。"""
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if event in logger.events():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"日志未出现 {event}，共收到 {len(logger.lines)} 行")
+
+
+def test_aborted_error_response_is_logged_without_stderr_traceback(tmp_path: Path) -> None:
+    """半体连接的错误应答写失败按断连收口：WARN 只进日志，stderr 不见未捕获栈。"""
+    connection = open_database(tmp_path / "abort.db")
+    try:
+        migrate(connection)
+        put_settings(connection, {TOKEN_KEY: TOKEN}, at=NOW)
+        logger = RecordingLogger()
+        handle = start_api_server(
+            connection,
+            ApiOptions(host="127.0.0.1", port=0, clock=VirtualClock(NOW), log=logger),
+        )
+    finally:
+        connection.close()
+    try:
+        host, port = handle.address
+        captured = io.StringIO()
+        with contextlib.redirect_stderr(captured):
+            # 发头声明大正文但不发正文，直接关闭：服务端排空读到 EOF 后回写 400，
+            # 应答写进已关闭的连接，写失败不能再逃成 socketserver 未捕获栈。
+            with socket.create_connection((host, port), timeout=10) as sock:
+                raw = (
+                    f"PUT /api/v1/settings HTTP/1.0\r\n"
+                    f"Host: {host}\r\n"
+                    f"Authorization: Bearer {TOKEN}\r\n"
+                    f"Content-Length: 5000000\r\n\r\n"
+                ).encode()
+                sock.sendall(raw)
+            wait_for_log_event(logger, "api.error_response_aborted")
+        assert "Exception occurred during processing of request" not in captured.getvalue()
+        assert "Traceback" not in captured.getvalue()
+        aborted = [
+            line for line in logger.lines if line.get("event") == "api.error_response_aborted"
+        ]
+        assert len(aborted) == 1
+        assert set(aborted[0]) == {"event", "error_type"}
+        assert aborted[0]["error_type"] in {
+            "BrokenPipeError",
+            "ConnectionResetError",
+            "ConnectionAbortedError",
+        }
+        status, _, _ = request(handle, "GET", "/api/v1/health")
+        assert status == 200
+    finally:
+        handle.shutdown()
 
 
 def test_export_delivers_zip_with_download_headers(server: ApiServer) -> None:

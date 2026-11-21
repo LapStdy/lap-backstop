@@ -1,4 +1,4 @@
-"""doctor：14 项检查的 PASS/WARN/FAIL 三态与退出码聚合，外部依赖全注入。"""
+"""doctor：15 项检查的 PASS/WARN/FAIL 三态与退出码聚合，外部依赖全注入。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core.hostops import doctor, instance, tasks
+from core.hostops import doctor, doctor_listen, instance, tasks
 from core.hostops.heartbeat import HEARTBEAT_FILENAME, write_heartbeat
 from storage import migrate, open_database
 from tests.fixtures.subprocess_fakes import completed
@@ -94,8 +94,8 @@ def make_database(data_root: Path) -> None:
         connection.close()
 
 
-# 编号与检查函数一一对应：collect 跑全部 14 项，其中端口探测在本机对空闲端口要约 2 秒，
-# 单个用例只验一项时不必付其余 13 项的开销。result.number 自检守住编号与函数不串位。
+# 编号与检查函数一一对应：collect 跑全部 15 项，其中端口探测在本机对空闲端口要约 2 秒，
+# 单个用例只验一项时不必付其余 14 项的开销。result.number 自检守住编号与函数不串位。
 _CHECKS_BY_NUMBER = {
     1: doctor._check_data_writable,
     2: doctor._check_database_integrity,
@@ -111,11 +111,12 @@ _CHECKS_BY_NUMBER = {
     12: doctor._check_time_service,
     13: doctor._check_tailscale_and_power,
     14: doctor._check_inbound_firewall,
+    15: doctor_listen.check_api_listen_config,
 }
 
 
 def single(deps: doctor.DoctorDeps, number: int) -> doctor.CheckResult:
-    """只跑目标那项检查，等价于 collect(deps)[number - 1] 但不付其余 13 项的开销。"""
+    """只跑目标那项检查，等价于 collect(deps)[number - 1] 但不付其余 14 项的开销。"""
     result = _CHECKS_BY_NUMBER[number](deps)
     assert result.number == number
     return result
@@ -456,7 +457,7 @@ def test_exit_code_aggregation() -> None:
 def test_run_doctor_prints_each_check_and_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """14 项逐条打印并给汇总；外部依赖换成假件，结论不随本机状态变化。"""
+    """15 项逐条打印并给汇总；外部依赖换成假件，结论不随本机状态变化。"""
     stub_port_probe(monkeypatch)
     make_database(tmp_path)
     (tmp_path / "app" / "current").mkdir(parents=True)
@@ -479,7 +480,7 @@ def test_run_doctor_prints_each_check_and_summary(
     stream = io.StringIO()
     code = doctor.run_doctor(tmp_path, app_root=tmp_path / "app", stream=stream)
     lines = stream.getvalue().splitlines()
-    assert len(lines) == 15  # 14 项 + 汇总
+    assert len(lines) == 16  # 15 项 + 汇总
     assert lines[-1].startswith("汇总：")
     # 库与目录健康，心跳、自动登录、计划任务等报 WARN：退出码 2
     assert code == 2
