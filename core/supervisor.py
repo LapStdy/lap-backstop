@@ -111,6 +111,13 @@ def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
     )
 
 
+def _progress_registry(options: SupervisorOptions) -> RunProgressRegistry:
+    """按装配选项取推进证据容器；未注入时自建，保证续租判据与执行线程共用同一实例。"""
+    if options.progress is None:
+        return RunProgressRegistry()
+    return cast("RunProgressRegistry", options.progress)
+
+
 class Supervisor:
     """单进程内核循环：tick 推进一轮，request_cancel 处理叫停。"""
 
@@ -172,11 +179,7 @@ class Supervisor:
         推进证据的登记容器在此唯一建立：续租判据读它，执行线程写它。执行线程
         看护最后装配：它拿数据库路径与停机终止入口，收口宽限终止。
         """
-        progress = (
-            cast("RunProgressRegistry", self._options.progress)
-            if self._options.progress is not None
-            else RunProgressRegistry()
-        )
+        progress = _progress_registry(self._options)
         self._disk_watermark = DiskWatermark(self._disk_free, self._log, self._emit_global)
         self._lease_watch = LeaseSupervision(
             LeaseSupervisionDeps(self._runs, self._leases, self._templates, progress=progress),
