@@ -10,15 +10,22 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from contracts import TERMINAL_RUN_STATES, Clock, EventType, Logger
+from contracts import Clock, EventType, Logger
 from core.api.store import put_settings
+from core.hostops.retention_purge import (
+    TERMINAL_MARKS,
+    TERMINAL_STATES,
+    BatchCut,
+    delete_by_run_query,
+    delete_old_advisor,
+    delete_old_runs,
+)
 from core.log_names import CORE_LOG_ARCHIVED_NAME, CORE_LOG_NAME
 from core.logging import NullLogger
 from storage.db.transaction import transaction
@@ -31,8 +38,8 @@ RETENTION_PRUNED_EVENT = "core.retention_pruned"
 EVIDENCE_DIRNAME = "evidence"
 LOGS_DIRNAME = "logs"
 _GIB = 1024**3
-_TERMINAL_STATES = tuple(state.value for state in TERMINAL_RUN_STATES)
-_TERMINAL_MARKS = ",".join("?" for _ in _TERMINAL_STATES)
+# 批次上限截断只进日志：剩余行由下一次到点清理继续，不需要落事件。
+_BATCH_DEFERRED = "retention.batch_deferred"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +54,8 @@ class RetentionPolicy:
     logs_days: int
     logs_archive_days: int
     advisor_days: int
+    purge_batch_runs: int
+    purge_batch_rows: int
 
     @classmethod
     def from_defaults(cls) -> RetentionPolicy:
@@ -60,6 +69,8 @@ class RetentionPolicy:
             logs_days=int(default("retention", "logs_days")),
             logs_archive_days=int(default("retention", "logs_archive_days")),
             advisor_days=int(default("retention", "advisor_days")),
+            purge_batch_runs=int(default("retention", "purge_batch_runs")),
+            purge_batch_rows=int(default("retention", "purge_batch_rows")),
         )
 
 
@@ -256,51 +267,44 @@ class RetentionRunner:
         return deleted, freed
 
     def _prune_rows(self) -> _RowCounts:
-        """按 30 天删运行事件与阶段、按 90 天整棵删终态运行、按 90 天删 advisor。"""
+        """按 30 天删运行事件与阶段、按 90 天整棵删终态运行、按 90 天删 advisor；单次有界。"""
         records_cutoff = format_at(
             self._clock.utc_now() - timedelta(days=self._policy.run_records_days)
         )
-        events = _delete_by_run_query(self._connection, "run_events", records_cutoff)
-        phases = _delete_by_run_query(self._connection, "run_phases", records_cutoff)
-        runs_cutoff = format_at(self._clock.utc_now() - timedelta(days=self._policy.verdicts_days))
-        late = self._delete_old_runs(runs_cutoff)
-        advisor = late.advisor + _delete_old_advisor(
-            self._connection, self._policy.advisor_days, self._clock
+        rows_limit = self._policy.purge_batch_rows
+        events = delete_by_run_query(
+            self._connection, "run_events", records_cutoff, limit=rows_limit
         )
+        self._log_deferred("run_events", events, rows_limit)
+        phases = delete_by_run_query(
+            self._connection, "run_phases", records_cutoff, limit=rows_limit
+        )
+        self._log_deferred("run_phases", phases, rows_limit)
+        runs_cutoff = format_at(self._clock.utc_now() - timedelta(days=self._policy.verdicts_days))
+        late = delete_old_runs(self._connection, runs_cutoff, limit=self._policy.purge_batch_runs)
+        self._log_deferred(
+            "job_runs",
+            BatchCut(deleted=late.runs, deferred=late.deferred),
+            self._policy.purge_batch_runs,
+        )
+        advisor = delete_old_advisor(
+            self._connection, self._policy.advisor_days, self._clock, limit=rows_limit
+        )
+        self._log_deferred("advisor_calls", advisor, rows_limit)
         return _RowCounts(
-            run_events=events + late.run_events,
-            run_phases=phases + late.run_phases,
+            run_events=events.deleted + late.run_events,
+            run_phases=phases.deleted + late.run_phases,
             verdicts=late.verdicts,
             runs=late.runs,
-            advisor=advisor,
+            advisor=late.advisor + advisor.deleted,
         )
 
-    def _delete_old_runs(self, cutoff: str) -> _RowCounts:
-        """按外键顺序整棵删掉超期终态运行：先断 job_runs.verdict_id，再清引用它的子表。"""
-        ids = _terminal_run_ids(self._connection, cutoff)
-        if not ids:
-            return _RowCounts(run_events=0, run_phases=0, verdicts=0, runs=0, advisor=0)
-        marks = ",".join("?" for _ in ids)
-        # job_runs.verdict_id 反向引用 verdicts：不先置空，删 verdicts 会撞外键。
-        self._connection.execute(
-            f"UPDATE job_runs SET verdict_id = NULL WHERE id IN ({marks})", ids
-        )
-        _delete_rows(self._connection, "evidence", "run_id", ids)
-        verdicts = _delete_rows(self._connection, "verdicts", "run_id", ids)
-        events = _delete_rows(self._connection, "run_events", "run_id", ids)
-        phases = _delete_rows(self._connection, "run_phases", "run_id", ids)
-        _delete_rows(self._connection, "request_idempotency", "run_id", ids)
-        _delete_rows(self._connection, "notifications", "run_id", ids)
-        _delete_rows(self._connection, "resource_leases", "run_id", ids)
-        # advisor_calls 也引用 job_runs：不按 run id 清掉，删 job_runs 会撞外键。
-        advisor = _delete_rows(self._connection, "advisor_calls", "run_id", ids)
-        runs = _delete_rows(self._connection, "job_runs", "id", ids)
-        return _RowCounts(
-            run_events=events,
-            run_phases=phases,
-            verdicts=verdicts,
-            runs=runs,
-            advisor=advisor,
+    def _log_deferred(self, table: str, cut: BatchCut, limit: int) -> None:
+        """批次上限截断时记 WARN：没删完的行由下一次到点清理继续。"""
+        if not cut.deferred:
+            return
+        self._log.warn(
+            {"event": _BATCH_DEFERRED, "table": table, "limit": limit, "deleted": cut.deleted}
         )
 
     def _prune_logs(self) -> int:
@@ -407,8 +411,8 @@ def _evidence_paths(connection: sqlite3.Connection, cutoff: str) -> tuple[str, .
     """早于 cutoff 的终态运行证据路径，按创建时间从旧到新。"""
     rows = connection.execute(
         "SELECT e.path FROM evidence e JOIN job_runs r ON r.id = e.run_id "
-        f"WHERE r.state IN ({_TERMINAL_MARKS}) AND e.created_at < ? ORDER BY e.created_at",
-        (*_TERMINAL_STATES, cutoff),
+        f"WHERE r.state IN ({TERMINAL_MARKS}) AND e.created_at < ? ORDER BY e.created_at",
+        (*TERMINAL_STATES, cutoff),
     ).fetchall()
     return tuple(str(row[0]) for row in rows)
 
@@ -417,46 +421,10 @@ def _evidence_paths_by_age(connection: sqlite3.Connection) -> tuple[str, ...]:
     """终态运行的全部证据路径，按创建时间从旧到新。"""
     rows = connection.execute(
         "SELECT e.path FROM evidence e JOIN job_runs r ON r.id = e.run_id "
-        f"WHERE r.state IN ({_TERMINAL_MARKS}) ORDER BY e.created_at",
-        _TERMINAL_STATES,
+        f"WHERE r.state IN ({TERMINAL_MARKS}) ORDER BY e.created_at",
+        TERMINAL_STATES,
     ).fetchall()
     return tuple(str(row[0]) for row in rows)
-
-
-def _terminal_run_ids(connection: sqlite3.Connection, cutoff: str) -> tuple[str, ...]:
-    """早于 cutoff 的终态运行 id。"""
-    rows = connection.execute(
-        f"SELECT id FROM job_runs WHERE state IN ({_TERMINAL_MARKS}) AND created_at < ?",
-        (*_TERMINAL_STATES, cutoff),
-    ).fetchall()
-    return tuple(str(row[0]) for row in rows)
-
-
-def _delete_by_run_query(connection: sqlite3.Connection, table: str, cutoff: str) -> int:
-    """删早于 cutoff 的终态运行在 table 里的行，返回删除行数。"""
-    cursor = connection.execute(
-        f"DELETE FROM {table} WHERE run_id IN "
-        f"(SELECT id FROM job_runs WHERE state IN ({_TERMINAL_MARKS}) AND created_at < ?)",
-        (*_TERMINAL_STATES, cutoff),
-    )
-    return int(cursor.rowcount)
-
-
-def _delete_rows(
-    connection: sqlite3.Connection, table: str, column: str, ids: Iterable[str]
-) -> int:
-    """按列值集合删行，返回删除行数；表名与列名只来自本模块常量。"""
-    values = tuple(ids)
-    marks = ",".join("?" for _ in values)
-    cursor = connection.execute(f"DELETE FROM {table} WHERE {column} IN ({marks})", values)
-    return int(cursor.rowcount)
-
-
-def _delete_old_advisor(connection: sqlite3.Connection, days: int, clock: Clock) -> int:
-    """删早于保留期限的 advisor_calls 行。"""
-    cutoff = format_at(clock.utc_now() - timedelta(days=days))
-    cursor = connection.execute("DELETE FROM advisor_calls WHERE created_at < ?", (cutoff,))
-    return int(cursor.rowcount)
 
 
 def _pruned_on(connection: sqlite3.Connection) -> date | None:

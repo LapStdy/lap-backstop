@@ -85,3 +85,9 @@ logs_days = 14
 logs_archive_days = 90
 # advisor_calls 行的保留天数。
 advisor_days = 90
+# 单次到点清理每个事务最多删的终态运行数（连同其子行），范围 1–32766；
+# 没删完的由下一次到点清理继续，命中上限记 WARN retention.batch_deferred（docs/03 保留与备份）。
+# 上界取 SQLite 绑定参数实测上限 32766，一条 DELETE 的占位符不会撞参数墙。
+purge_batch_runs = 500
+# 单次到点清理每张表（运行事件、阶段、advisor）最多删的行数，范围 1–32766，单位行。
+purge_batch_rows = 5000
