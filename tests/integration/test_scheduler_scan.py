@@ -161,7 +161,71 @@ def test_preheat_creates_run_before_scheduled_time(
     created = scanner.tick(T0 + timedelta(minutes=40))
     assert len(created) == 1
     assert created[0].scheduled_at == T0 + timedelta(hours=1)
+    assert read_next_run(connection) == T0 + timedelta(hours=1)
+    assert scanner.tick(T0 + timedelta(hours=1)) == ()
     assert read_next_run(connection) == T0 + timedelta(hours=2)
+    assert run_count(connection) == 1
+
+
+@pytest.mark.parametrize(
+    ("seed", "due_point", "next_point"),
+    [
+        pytest.param(
+            ScheduleSeed(next_run_at=T0 + timedelta(hours=1), preheat_minutes=1440),
+            T0 + timedelta(hours=1),
+            T0 + timedelta(hours=2),
+            id="interval",
+        ),
+        pytest.param(
+            ScheduleSeed(
+                next_run_at=T0 + timedelta(hours=3),
+                kind="cron",
+                expr="0 3 * * *",
+                preheat_minutes=1440,
+            ),
+            T0 + timedelta(hours=3),
+            T0 + timedelta(hours=27),
+            id="cron",
+        ),
+    ],
+)
+def test_long_preheat_creates_single_run_per_occurrence(
+    env: Env,
+    seed: ScheduleSeed,
+    due_point: datetime,
+    next_point: datetime,
+) -> None:
+    """预热长过相邻间隔不再逐 tick 复制未来运行：窗口 30 tick 只建一个 run。"""
+    connection, _clock, runs, scanner = env
+    insert_schedule(connection, seed)
+    for minute in range(30):
+        assert len(scanner.tick(T0 + timedelta(minutes=minute))) <= 1
+    assert run_count(connection) == 1
+    row = connection.execute("SELECT id FROM job_runs").fetchone()
+    assert row is not None
+    assert len(runs.events(str(row[0]))) == 3
+    assert scanner.tick(due_point) == ()
+    assert read_next_run(connection) == next_point
+    assert run_count(connection) == 1
+
+
+def test_preheat_keeps_next_run_until_due(env: Env) -> None:
+    """预热窗口内 next_run_at 保持在该发生点：重复 tick 命中幂等键，到点才推进。"""
+    connection, _clock, runs, scanner = env
+    insert_schedule(
+        connection,
+        ScheduleSeed(next_run_at=T0 + timedelta(hours=1), preheat_minutes=30),
+    )
+    first = scanner.tick(T0 + timedelta(minutes=31))
+    assert len(first) == 1
+    repeats = [scanner.tick(T0 + timedelta(minutes=31 + minute)) for minute in range(1, 20)]
+    assert repeats == [()] * 19
+    assert read_next_run(connection) == T0 + timedelta(hours=1)
+    assert run_count(connection) == 1
+    assert len(runs.events(first[0].id)) == 3
+    assert scanner.tick(T0 + timedelta(hours=1)) == ()
+    assert read_next_run(connection) == T0 + timedelta(hours=2)
+    assert run_count(connection) == 1
 
 
 def test_catch_up_run_once_keeps_latest_missed_point(

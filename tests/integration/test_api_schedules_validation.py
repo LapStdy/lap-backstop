@@ -13,7 +13,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -226,3 +226,64 @@ def test_schedule_name_over_limit_returns_bad_request(runtime: Runtime) -> None:
     assert "200" in str(message)
     listing = call(runtime, "GET", "/api/v1/schedules")
     assert body_of(listing)["schedules"] == []
+
+
+def test_interval_preheat_must_be_less_than_interval(runtime: Runtime) -> None:
+    """interval 的预热窗口不得覆盖下一个发生点：preheat_minutes >= expr 拒绝保存。"""
+    rejected = call(
+        runtime,
+        "POST",
+        "/api/v1/schedules",
+        CallOptions(body={**MINIMAL, "kind": "interval", "expr": 60, "preheat_minutes": 60}),
+    )
+    assert rejected.status == 400
+    assert response_code(rejected) == "E_CONFIG"
+    assert "preheat_minutes" in str(body_of(rejected)["error"]["message"])
+    listing = call(runtime, "GET", "/api/v1/schedules")
+    assert body_of(listing)["schedules"] == []
+    accepted = call(
+        runtime,
+        "POST",
+        "/api/v1/schedules",
+        CallOptions(body={**MINIMAL, "kind": "interval", "expr": 60, "preheat_minutes": 59}),
+    )
+    assert accepted.status == 201
+    schedule_id = str(body_of(accepted)["schedule"]["id"])
+    put_rejected = call(
+        runtime,
+        "PUT",
+        f"/api/v1/schedules/{schedule_id}",
+        CallOptions(body={"preheat_minutes": 60}),
+    )
+    assert put_rejected.status == 400
+    assert response_code(put_rejected) == "E_CONFIG"
+    detail = call(runtime, "GET", f"/api/v1/schedules/{schedule_id}")
+    assert body_of(detail)["schedule"]["preheat_minutes"] == 59
+
+
+def test_put_rejected_keeps_next_run(runtime: Runtime) -> None:
+    """保存校验被拒的编辑不留半写状态：字段、next_run_at 与 ETag 全不变。"""
+    created = call(
+        runtime,
+        "POST",
+        "/api/v1/schedules",
+        CallOptions(body={**MINIMAL, "kind": "interval", "expr": 60, "preheat_minutes": 10}),
+    )
+    schedule_id = str(body_of(created)["schedule"]["id"])
+    runtime.connection.execute(
+        "UPDATE schedules SET next_run_at = ? WHERE id = ?",
+        ((NOW + timedelta(hours=1)).isoformat(), schedule_id),
+    )
+    runtime.connection.commit()
+    before = call(runtime, "GET", f"/api/v1/schedules/{schedule_id}")
+    rejected = call(
+        runtime,
+        "PUT",
+        f"/api/v1/schedules/{schedule_id}",
+        CallOptions(body={"preheat_minutes": 60}),
+    )
+    assert rejected.status == 400
+    assert response_code(rejected) == "E_CONFIG"
+    after = call(runtime, "GET", f"/api/v1/schedules/{schedule_id}")
+    assert body_of(after)["schedule"] == body_of(before)["schedule"]
+    assert after.etag == before.etag
