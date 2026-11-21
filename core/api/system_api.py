@@ -10,7 +10,7 @@ from core.api.ctx import RequestCtx
 from core.api.version import executable_version
 from core.api.wire import ApiResponse
 from storage.db.transaction import transaction
-from storage.repositories.config_export import SECRET_SETTING_KEYS
+from storage.repositories.credentials import is_credential_key
 
 
 def health(ctx: RequestCtx) -> ApiResponse:
@@ -50,10 +50,13 @@ def get_settings(ctx: RequestCtx) -> ApiResponse:
 def _mask_secret_values(settings: dict[str, Any]) -> dict[str, Any]:
     """GET/PUT /settings 的应答投影：凭据键的值置 null、键名保留。
 
-    清单与配置导出同源（SECRET_SETTING_KEYS），两处口径不漂移；投影只发生在
-    端点应答这一层，鉴权、通知、deadman 等内部读取仍走 all_settings 拿原值。
+    settings 的值是不透明 JSON 原文、PUT 逐键写入，投影按键整值置 null、
+    不递归进值内部——递归会把嵌套值改坏，GET→PUT 往返即丢数据。判定与
+    模板、插件配置、配置导出同源（storage.repositories.credentials），口径
+    不漂移；投影只发生在端点应答这一层，鉴权、通知、deadman 等内部读取
+    仍走 all_settings 拿原值。
     """
-    return {key: None if key in SECRET_SETTING_KEYS else value for key, value in settings.items()}
+    return {key: None if is_credential_key(key) else value for key, value in settings.items()}
 
 
 def put_settings(ctx: RequestCtx) -> ApiResponse:
@@ -67,7 +70,7 @@ def put_settings(ctx: RequestCtx) -> ApiResponse:
     values = {
         key: value
         for key, value in ctx.body.items()
-        if not (key in SECRET_SETTING_KEYS and value is None)
+        if not (is_credential_key(key) and value is None)
     }
     with transaction(ctx.connection):
         store.put_settings(ctx.connection, values, at=ctx.clock.utc_now())
