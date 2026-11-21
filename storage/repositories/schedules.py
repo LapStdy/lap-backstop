@@ -40,6 +40,14 @@ class ScheduleRow:
     updated_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class RowDecodeFailure:
+    """一行启用调度无法还原成仓储对象；id 与异常取自原始行，供读侧报告。"""
+
+    schedule_id: str
+    error: Exception
+
+
 class ScheduleRepository:
     """schedules 表的读写；业务语义由 core/scheduler 负责。"""
 
@@ -47,12 +55,31 @@ class ScheduleRepository:
         self._connection = connection
 
     def enabled(self) -> tuple[ScheduleRow, ...]:
-        """所有启用的调度，按 next_run_at 升序（空值在前）。"""
+        """所有启用的调度，按 next_run_at 升序（空值在前）；还原失败的行不返回。"""
+        records, _failures = self.enabled_with_failures()
+        return records
+
+    def enabled_with_failures(
+        self,
+    ) -> tuple[tuple[ScheduleRow, ...], tuple[RowDecodeFailure, ...]]:
+        """启用行按 next_run_at 升序分两路返回：能还原的行与还原失败的行。
+
+        一行解码失败只挡它自己：其余行照常返回，失败行带原始 id 与异常，跳过与
+        报告的口径由调用方决定。
+        """
         rows = self._connection.execute(
             f"SELECT {_COLUMNS} FROM schedules WHERE enabled = 1 "
             "ORDER BY next_run_at IS NOT NULL, next_run_at",
         ).fetchall()
-        return tuple(_row_to_record(row) for row in rows)
+        records: list[ScheduleRow] = []
+        failures: list[RowDecodeFailure] = []
+        for row in rows:
+            try:
+                records.append(_row_to_record(row))
+            except (TypeError, ValueError, OverflowError) as error:
+                # 只有数据形态错误算「坏行」；缺列等 schema/程序错误保持上抛。
+                failures.append(RowDecodeFailure(str(row["id"]), error))
+        return tuple(records), tuple(failures)
 
     def get(self, schedule_id: str) -> ScheduleRow | None:
         """按 id 取调度；不存在返回 None。"""
