@@ -109,6 +109,12 @@ def run_table(text: str | None = None) -> TransitionTable[RunState]:
     return TransitionTable(edges=edges)
 
 
+def resource_lease_states(text: str | None = None) -> tuple[tuple[str, str], ...]:
+    """解析「ResourceLease」表：每行的 (状态, 含义)。"""
+    rows = _table(_section(_read_document(text), "ResourceLease"), ("状态", "含义"))
+    return tuple((cells[0], cells[1]) for cells in rows)
+
+
 def shortest_paths[StateT: StrEnum](
     table: TransitionTable[StateT],
     start: StateT,

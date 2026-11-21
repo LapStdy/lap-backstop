@@ -12,6 +12,11 @@ from pathlib import Path
 import pytest
 
 from contracts import (
+    EnvironmentRef,
+    EventType,
+    PhaseResult,
+    RecoveryAction,
+    RecoveryResult,
     RunContext,
     RunState,
     ScriptHandle,
@@ -19,6 +24,7 @@ from contracts import (
     VerdictStatus,
 )
 from core.clock import VirtualClock
+from core.events.replay import replay_run
 from core.jobs.run_service import JobRunService
 from core.plugins.registry import PluginCapabilities, PluginRegistry
 from core.worker.executor import ExecutorOptions, WorkerExecutor
@@ -26,6 +32,7 @@ from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, Fake
 from storage import migrate, open_database
 from storage.repositories.job_runs import NewRun
 from storage.repositories.verdicts import VerdictRepository
+from tests.scenarios.worker_lifecycle_support import orphan_recovery_finished
 
 T0 = datetime(2026, 10, 23, 12, 0, tzinfo=UTC)
 TEMPLATE_ID = "template-1"
@@ -142,6 +149,35 @@ def event_types(connection: sqlite3.Connection, run_id: str) -> list[str]:
         (run_id,),
     ).fetchall()
     return [str(row[0]) for row in rows]
+
+
+class _FailedResetProvider(FakeEnvironmentProvider):
+    """reset 返回失败结果：恢复动作执行失败转停手的构造。"""
+
+    def reset(self, env: EnvironmentRef, ctx: RunContext) -> PhaseResult:
+        self.calls.append("reset")
+        return PhaseResult(ok=False, error_code="E_ENV_UNREACHABLE", detail="fake 复位失败")
+
+
+class _CrashingResetProvider(FakeEnvironmentProvider):
+    """reset 抛异常：恢复动作执行失败转停手的构造。"""
+
+    def reset(self, env: EnvironmentRef, ctx: RunContext) -> PhaseResult:
+        self.calls.append("reset")
+        raise RuntimeError("fake 复位崩溃")
+
+
+class _CrashingRecoverScript(FakeScriptAdapter):
+    """recover 抛异常：restart_script 动作执行失败转停手的构造。"""
+
+    def recover(
+        self,
+        handle: ScriptHandle,
+        ctx: RunContext,
+        action: RecoveryAction,
+    ) -> RecoveryResult:
+        self.calls.append("recover")
+        raise RuntimeError("fake 恢复崩溃")
 
 
 def test_retry_then_success(
@@ -277,3 +313,90 @@ def test_plugin_emit_of_kernel_event_fails_the_call(
     assert result.state is RunState.FAILED
     assert result.error_code == "E_PLUGIN"
     assert "plugin.loaded" not in event_types(connection, run_id)
+
+
+@dataclass(frozen=True, slots=True)
+class _ActionFailureCase:
+    """动作失败转停手的一种构造：场景、桩件、原动作与触发错误码。"""
+
+    scenario: str
+    stubs: ExecutorStubs
+    primary_action: str
+    error_code: str
+
+
+_ACTION_FAILURE_CASES = [
+    _ActionFailureCase(
+        scenario="never-ready",
+        stubs=ExecutorStubs(provider=_FailedResetProvider()),
+        primary_action="reset_environment",
+        error_code="E_ENV_WAKE_TIMEOUT",
+    ),
+    _ActionFailureCase(
+        scenario="never-ready",
+        stubs=ExecutorStubs(provider=_CrashingResetProvider()),
+        primary_action="reset_environment",
+        error_code="E_ENV_WAKE_TIMEOUT",
+    ),
+    _ActionFailureCase(
+        scenario="fail",
+        stubs=ExecutorStubs(script=_CrashingRecoverScript()),
+        primary_action="restart_script",
+        error_code="E_SCRIPT_TASK_FAILED",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "case",
+    _ACTION_FAILURE_CASES,
+    ids=["reset-failed-result", "reset-crash", "recover-crash"],
+)
+def test_action_failure_aborts_with_paired_recovery_events(
+    env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+    case: _ActionFailureCase,
+) -> None:
+    """恢复动作执行失败转停手：原动作对完整，abort 决策另有自己的 started/finished 一对。"""
+    connection, clock, runs, data_root = env
+    insert_template(
+        connection,
+        case.scenario,
+        fail_times=1,
+        recovery={"max_attempts": 3, "backoff_seconds": [30]},
+    )
+    run_id = prepare_run(connection, runs)
+    executor = make_executor(connection, clock, data_root, case.stubs)
+    result = executor.execute(run_id)
+    assert result.state is RunState.FAILED
+    assert result.error_code == case.error_code
+    events = runs.events(run_id)
+    started = [event for event in events if event.type == EventType.RECOVERY_STARTED.value]
+    finished = [event for event in events if event.type == EventType.RECOVERY_FINISHED.value]
+    primary_failed = [
+        event
+        for event in finished
+        if event.payload.get("action") == case.primary_action
+        and event.payload.get("result") == "failed"
+    ]
+    abort_started = [event for event in started if event.payload.get("action") == "abort"]
+    abort_finished = [event for event in finished if event.payload.get("action") == "abort"]
+    assert len(primary_failed) == 1
+    assert len(abort_started) == 1
+    assert abort_started[0].payload.get("attempt") == 1
+    assert len(abort_finished) == 1
+    assert abort_finished[0].payload.get("result") == "aborted"
+    # 每条 finished 都能回溯到同 action 且未配对的 started：流内无孤儿 finished。
+    assert orphan_recovery_finished(events) == []
+    changed = [event for event in events if event.type == EventType.RUN_STATE_CHANGED.value]
+    terminal = [event for event in changed if event.payload.get("to_state") == "failed"]
+    assert len(terminal) == 1
+    assert terminal[0].payload.get("reason") == "aborted"
+    run_finished = [event for event in events if event.type == EventType.RUN_FINISHED.value]
+    assert len(run_finished) == 1
+    assert run_finished[0].payload.get("status") == "failed"
+    # abort 对夹在原动作失败结果与流尾之间：started 早于终态迁移，finished 晚于 run.finished。
+    assert primary_failed[0].seq < abort_started[0].seq < terminal[0].seq
+    assert run_finished[0].seq < abort_finished[0].seq
+    snapshot = replay_run(events)
+    assert snapshot is not None
+    assert snapshot.attempt == 1

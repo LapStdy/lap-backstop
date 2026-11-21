@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from contracts import Logger, PhaseState, RunContext, Verdict
+from contracts import EventType, Logger, PhaseState, RunContext, Verdict
 from core.clock import VirtualClock
 from core.jobs.run_service import JobRunService
 from core.plugins.errors import (
@@ -25,6 +25,7 @@ from core.plugins.registry import PluginCapabilities, PluginRegistry
 from core.worker.executor import CancelFlag, ExecutorOptions, WorkerExecutor
 from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, FakeVerifier
 from storage import migrate, open_database
+from storage.repositories.events import StoredEvent
 from storage.repositories.job_runs import NewRun
 from storage.repositories.run_phases import RunPhaseRepository
 
@@ -184,3 +185,24 @@ def _registry_with(
         )
     )
     return registry
+
+
+def orphan_recovery_finished(events: Iterable[StoredEvent]) -> list[str]:
+    """recovery 事件按出现顺序配对，返回没有同 action started 可配的 finished。
+
+    每条 finished 按出现顺序回溯：同 run 流内同 action 且更早、尚未配对的
+    started 恰有一条才算配平，否则该 action 记为孤儿。
+    """
+    open_started: dict[str, int] = {}
+    orphans: list[str] = []
+    for event in events:
+        if event.type == EventType.RECOVERY_STARTED.value:
+            action = str(event.payload.get("action"))
+            open_started[action] = open_started.get(action, 0) + 1
+        elif event.type == EventType.RECOVERY_FINISHED.value:
+            action = str(event.payload.get("action"))
+            if open_started.get(action, 0) == 0:
+                orphans.append(action)
+            else:
+                open_started[action] -= 1
+    return orphans

@@ -8,6 +8,7 @@ from contracts import EnvironmentState, RunState
 from tests.state_tables import (
     DocumentTableError,
     environment_table,
+    resource_lease_states,
     run_table,
 )
 
@@ -107,3 +108,12 @@ def test_column_count_mismatch_is_reported() -> None:
     broken = SAMPLE.replace("| off | 未启动 | booting |", "| off | 未启动 |")
     with pytest.raises(DocumentTableError, match="列数"):
         environment_table(broken)
+
+
+def test_resource_lease_expiring_is_declared_transactional() -> None:
+    """docs/02 对 expiring 的口径与实现一致：回收事务内的瞬时值，库外不可观测。"""
+    rows = dict(resource_lease_states())
+    assert set(rows) == {"free", "leased", "expiring", "released"}
+    meaning = rows["expiring"]
+    assert "事务内" in meaning
+    assert "等待续租" not in meaning

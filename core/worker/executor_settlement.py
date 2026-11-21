@@ -169,21 +169,15 @@ class RunSettlement:
         run = self._runs.get(scope.run_id)
         decision = policy.decide(error_code=error_code, attempt=run.attempt)
         now = self._clock.utc_now()
-        self._events.append_run(
-            scope.run_id,
-            EventType.RECOVERY_STARTED,
-            {
-                "run_id": scope.run_id,
-                "action": decision.action.value,
-                "attempt": decision.next_attempt,
-            },
-            at=now,
-        )
-        if (
+        # cleaning 中的运行不再试插件动作：本次决策实际要试的就是停手。
+        stopping = (
             decision.exhausted
             or decision.action is RecoveryAction.ABORT
             or run.state is RunState.CLEANING
-        ):
+        )
+        action = RecoveryAction.ABORT if stopping else decision.action
+        self._record_recovery_started(scope, action, decision.next_attempt)
+        if stopping:
             return self._abort_recovery(scope, error_code, exhausted=decision.exhausted)
         applied = self._apply_action(scope, decision.action)
         self._events.append_run(
@@ -197,6 +191,8 @@ class RunSettlement:
             at=now,
         )
         if not applied:
+            # 动作失败转停手是又一次恢复决策：它同样有开始与结束，abort 恰一对。
+            self._record_recovery_started(scope, RecoveryAction.ABORT, decision.next_attempt)
             return self._abort_recovery(scope, error_code, exhausted=False)
         self.stop_script(scope)
         if decision.action is not RecoveryAction.RESET_ENVIRONMENT:
@@ -208,6 +204,18 @@ class RunSettlement:
             next_attempt=decision.next_attempt,
             retry_at=retry_at,
             error_code=error_code,
+        )
+
+    def _record_recovery_started(
+        self, scope: RunScope, action: RecoveryAction, attempt: int
+    ) -> None:
+        """写恢复开始事件：action 记本次实际要试的动作，attempt 记决策的下一次序号。"""
+        payload = {"run_id": scope.run_id, "action": action.value, "attempt": attempt}
+        self._events.append_run(
+            scope.run_id,
+            EventType.RECOVERY_STARTED,
+            payload,
+            at=self._clock.utc_now(),
         )
 
     def _hop_to_cleaning(self, run_id: str, *, reason: str) -> None:
