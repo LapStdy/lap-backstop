@@ -187,7 +187,7 @@ def _bind_listeners(
         # 追加地址与主地址共用实际端口：api.port=0 时全部跟随主地址拿到的随机端口。
         port = active.port if index == 0 else int(servers[0][0].server_address[1])
         try:
-            http = _ApiHttpServer((host, port), _handler(app, counter, active.stop))
+            http = _ApiHttpServer((host, port), _handler(app, counter, active.stop, active.log))
         except OSError as error:
             if index == 0:
                 raise
@@ -228,13 +228,14 @@ def _serve(http: ThreadingHTTPServer, counter: _RequestCounter, options: ApiOpti
 
 
 class _HandlerMethods(BaseHTTPRequestHandler):
-    """请求处理方法；具体会话的 app、计数器与停机事件由 _handler 组装的子类携带。"""
+    """请求处理方法；具体会话的 app、计数器、停机事件与日志由 _handler 组装的子类携带。"""
 
     # 逐请求关连接：本地单用户无保活需求，也不维持连接状态。
     timeout = REQUEST_TIMEOUT_SECONDS
     app: ApiApp
     counter: _RequestCounter
     stop: threading.Event
+    log: Logger
 
     def do_GET(self) -> None:
         self._respond()
@@ -262,12 +263,25 @@ class _HandlerMethods(BaseHTTPRequestHandler):
             response = self.app.handle(self._read_request())
             self._write(response)
         except ContractError as error:
-            self._write(error_response(error.code, error.message))
+            self._write_error(error_response(error.code, error.message))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         finally:
             self.counter.bump()
             self.close_connection = True
+
+    def _write_error(self, response: ApiResponse) -> None:
+        """错误应答写不出去按断连收口：记一条 WARN，不让连接异常逃成未捕获栈。
+
+        主 try 的连接异常兜底管不到 except 分支内部的写失败；半体客户端拿到
+        400 前已关闭时写必失败，这只说明请求被放弃，不是程序错误。
+        """
+        try:
+            self._write(response)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as error:
+            self.log.warn(
+                {"event": "api.error_response_aborted", "error_type": type(error).__name__}
+            )
 
     def _stream_events(self, run_id: str | None = None) -> None:
         """SSE 长连接：鉴权后逐帧写出事件流，停机事件或客户端断开时收尾。
@@ -377,12 +391,13 @@ def _handler(
     app: ApiApp,
     counter: _RequestCounter,
     stop: threading.Event,
+    log: Logger,
 ) -> type[BaseHTTPRequestHandler]:
-    """按会话绑定 app、计数器与停机事件的处理器类；每个服务实例独立，互不覆盖。"""
+    """按会话绑定 app、计数器、停机事件与日志的处理器类；每个服务实例独立，互不覆盖。"""
     return type(
         "BoundHandler",
         (_HandlerMethods,),
-        {"app": app, "counter": counter, "stop": stop},
+        {"app": app, "counter": counter, "stop": stop, "log": log},
     )
 
 
