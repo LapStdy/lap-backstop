@@ -168,6 +168,63 @@ def test_settings_body_must_be_json_object(app: ApiApp) -> None:
     assert_error(array, 400, "E_BAD_REQUEST", fragment="JSON 对象")
 
 
+def test_put_settings_rejects_out_of_policy_api_host(app: ApiApp) -> None:
+    response = call(app, "PUT", "/api/v1/settings", CallOptions(body={"api.host": "0.0.0.0"}))
+    assert_error(response, 400, "E_BAD_REQUEST", fragment="api.host")
+    error = error_of(response)
+    assert "127.0.0.0/8" in error["message"]
+    assert "0.0.0.0" not in error["message"]
+    read_back = call(app, "GET", "/api/v1/settings")
+    assert "api.host" not in body_of(read_back)["settings"]
+
+
+def test_put_settings_accepts_loopback_and_tailnet_api_host(app: ApiApp) -> None:
+    for value in ("127.0.0.2", "100.64.0.5"):
+        written = call(app, "PUT", "/api/v1/settings", CallOptions(body={"api.host": value}))
+        assert written.status == 200
+        assert body_of(written)["settings"]["api.host"] == value
+        read_back = call(app, "GET", "/api/v1/settings")
+        assert body_of(read_back)["settings"]["api.host"] == value
+
+
+def test_put_settings_rejects_whole_batch_when_api_host_invalid(app: ApiApp) -> None:
+    body = {"api.host": "0.0.0.0", "notify.channel": "dingtalk"}
+    response = call(app, "PUT", "/api/v1/settings", CallOptions(body=body))
+    assert_error(response, 400, "E_BAD_REQUEST", fragment="api.host")
+    read_back = call(app, "GET", "/api/v1/settings")
+    assert "notify.channel" not in body_of(read_back)["settings"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"api.port": "oops"},
+        {"api.port": 70000},
+        {"api.port": True},
+        {"api.remote_enabled": "yes"},
+    ],
+)
+def test_put_settings_rejects_invalid_api_port_and_remote_enabled(
+    app: ApiApp, body: dict[str, object]
+) -> None:
+    assert_error(
+        call(app, "PUT", "/api/v1/settings", CallOptions(body=body)),
+        400,
+        "E_BAD_REQUEST",
+        fragment=next(iter(body)),
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"api.port": 9999}, {"api.remote_enabled": True}],
+)
+def test_put_settings_accepts_valid_api_port_and_remote_enabled(
+    app: ApiApp, body: dict[str, object]
+) -> None:
+    assert call(app, "PUT", "/api/v1/settings", CallOptions(body=body)).status == 200
+
+
 @pytest.mark.parametrize(
     ("body", "code", "fragment"),
     [

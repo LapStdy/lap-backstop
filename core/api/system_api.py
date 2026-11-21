@@ -9,6 +9,7 @@ from core.api import registry_store, resource_store, run_store, store
 from core.api.ctx import RequestCtx
 from core.api.version import executable_version
 from core.api.wire import ApiResponse
+from core.listen_policy import settings_problem
 from storage.db.transaction import transaction
 from storage.repositories.credentials import is_credential_key
 
@@ -64,6 +65,7 @@ def put_settings(ctx: RequestCtx) -> ApiResponse:
 
     凭据键的 null 是 GET 遮蔽应答的占位，不是新值：客户端把 GET 结果原样
     PUT 回来时跳过这些键，避免把 null 落库清空 token 致全部请求 401。
+    监听三键取值越界整批拒绝，坏值不落库（docs/03 鉴权与网络）。
     """
     if not isinstance(ctx.body, dict):
         raise ContractError(ErrorCode.BAD_REQUEST, "settings 请求体必须是 JSON 对象")
@@ -72,6 +74,9 @@ def put_settings(ctx: RequestCtx) -> ApiResponse:
         for key, value in ctx.body.items()
         if not (is_credential_key(key) and value is None)
     }
+    problem = settings_problem(values)
+    if problem is not None:
+        raise ContractError(ErrorCode.BAD_REQUEST, problem)
     with transaction(ctx.connection):
         store.put_settings(ctx.connection, values, at=ctx.clock.utc_now())
     return get_settings(ctx)
