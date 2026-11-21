@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
+import tracemalloc
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -114,6 +116,52 @@ def test_evidence_path_cannot_escape_root(
             run_id,
             EvidenceDraft(kind=EvidenceKind.LOG, path=Path("../outside.log"), summary="逃逸"),
         )
+
+
+_FILE_SIZE_BYTES = 32 * 1024 * 1024
+
+
+def _reference_digest(path: Path) -> str:
+    """测试侧分块算的参考摘要；参考摘要自己不整读文件，别吃掉内存阈值。"""
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def test_hash_peak_memory_independent_of_file_size(
+    env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """登记 32 MiB 证据的内存峰值与文件大小无关：流式分块哈希，摘要与整文件一致。"""
+    connection, clock, runs, evidence_root = env
+    run_id = runs.non_terminal()[0].id
+    target = evidence_root / "big.bin"
+    with target.open("wb") as stream:
+        stream.write(b"lap-backstop\n")
+        stream.seek(_FILE_SIZE_BYTES - 1)
+        stream.write(b"\0")
+    reference = _reference_digest(target)
+    service = EvidenceService(connection, evidence_root, clock)
+
+    tracemalloc.start()
+    try:
+        evidence_id = service.record(
+            run_id, EvidenceDraft(kind=EvidenceKind.LOG, path=Path("big.bin"), summary="大证据")
+        )
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 8 * 1024 * 1024, peak
+    stored = service.for_run(run_id)
+    assert [item.id for item in stored] == [evidence_id]
+    assert stored[0].sha256 == reference
+    row = connection.execute(
+        "SELECT COUNT(*) FROM run_events WHERE type = 'evidence' AND run_id = ?", (run_id,)
+    ).fetchone()
+    assert row is not None
+    assert int(row[0]) == 1
 
 
 def test_verdict_without_evidence_is_rejected(
