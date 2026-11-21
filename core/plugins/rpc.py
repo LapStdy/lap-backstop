@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from contracts import PLUGIN_EVENTS, EventType, RunContext
-from core.plugins.errors import WorkerPayloadError
+from core.plugins.errors import WorkerPayloadError, WorkerUnparsableLineError
 
 PROTOCOL_VERSION: Final = 1
 
@@ -85,11 +85,17 @@ def encode_line(message: Mapping[str, Any]) -> str:
 
 
 def decode_line(line: str) -> dict[str, Any]:
-    """解码一条消息；非法 JSON、非对象或非字符串键抛 ``WorkerPayloadError``。"""
+    """解码一条消息；非法 JSON、非对象、非字符串键或嵌套过深抛 ``WorkerPayloadError``。
+
+    嵌套过深折成 ``WorkerUnparsableLineError``，通道层按「行无法解析」收尾，不再把
+    解析栈溢出当成进程退出。
+    """
     try:
         value = json.loads(line)
     except json.JSONDecodeError as error:
         raise WorkerPayloadError(f"协议行不是合法 JSON：{line[:120]!r}") from error
+    except RecursionError as error:
+        raise WorkerUnparsableLineError("协议行 JSON 嵌套过深") from error
     if not isinstance(value, dict):
         raise WorkerPayloadError("协议消息必须是 JSON 对象")
     if not all(isinstance(key, str) for key in value):

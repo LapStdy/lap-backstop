@@ -3,6 +3,8 @@
 内核按 ``python tests/fixtures/worker_stub.py <mode> [control]`` 拉起本进程，并在参数末尾
 追加 plugin_id 与 ``--plugins-root``；这里只读前两个位置参数。``sequence`` 模式每收到一次
 调用就取控制文件的一行作为本次行为、再把剩余行写回，所以「先崩后好」跨进程重启仍然成立。
+``bigline`` 写 32 MiB 单行，镜像内核 8 MiB 单行上限的越界形态，兼供内存峰值断言；
+``deepjson`` 写 20000 层嵌套的结果行，跨解释器触发 RecursionError（3.14 首破 16922 层）。
 """
 
 from __future__ import annotations
@@ -69,6 +71,14 @@ def _handle_call(mode: str, control: Path | None, message: dict[str, Any]) -> in
     if token == "badjson":
         _write_raw("not a json line")
         return 0
+    if token == "bigline":
+        _write_raw("x" * (32 * 1024 * 1024 + 1))
+        return None
+    if token == "deepjson":
+        # 深层结构用文本拼接写出：json.dumps 序列化 20000 层会在桩进程里先爆栈。
+        deep = "[" * 20000 + "]" * 20000
+        _write_raw(f'{{"kind": "result", "id": {call_id}, "ok": true, "value": {deep}}}')
+        return None
     if token == "callback":
         _send_line(
             {

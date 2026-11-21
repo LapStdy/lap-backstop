@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -212,3 +213,16 @@ def test_stop_rejects_shutdown_as_cancel_reason(app: ApiApp, database: Path) -> 
     )
     assert response.status == 400
     assert error_code_of(response) == "E_BAD_REQUEST"
+
+
+def test_cancel_reason_over_limit_returns_bad_request(app: ApiApp, database: Path) -> None:
+    """取消原因超 200 字符：400 E_BAD_REQUEST；运行状态与事件保持原样。"""
+    queued_id = seed_run(database, state=RunState.QUEUED, created_at=NOW)
+    body = json.dumps({"reason": "超" * 500}).encode("utf-8")
+    response = call(app, "POST", f"/api/v1/runs/{queued_id}/stop", CallOptions(body=body))
+    assert response.status == 400
+    assert error_code_of(response) == "E_BAD_REQUEST"
+    message = body_of(response)["error"]["message"]
+    assert "reason" in str(message)
+    assert "200" in str(message)
+    assert body_of(call(app, "GET", f"/api/v1/runs/{queued_id}"))["run"]["state"] == "queued"

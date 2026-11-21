@@ -10,12 +10,20 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from contracts import ContractError, ErrorCode
 
 
-def require_text(values: Mapping[str, Any], key: str) -> str:
-    """非空字符串字段。"""
+def require_text(values: Mapping[str, Any], key: str, *, max_chars: int | None = None) -> str:
+    """非空字符串字段；给了 max_chars 时超限按 E_BAD_REQUEST 拒绝。"""
     value = values.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ContractError(ErrorCode.BAD_REQUEST, f"字段 {key} 必须是非空字符串")
+    if max_chars is not None:
+        check_text_length(key, value, max_chars)
     return value
+
+
+def check_text_length(key: str, value: str, max_chars: int) -> None:
+    """人读文本的长度边界；消息含字段名与上限，供非 require_text 形态的字段复用。"""
+    if len(value) > max_chars:
+        raise ContractError(ErrorCode.BAD_REQUEST, f"字段 {key} 不能超过 {max_chars} 字符")
 
 
 def require_enum(
@@ -94,6 +102,7 @@ def require_timezone(values: Mapping[str, Any], key: str) -> str:
 
 
 __all__ = [
+    "check_text_length",
     "require_bool",
     "require_enum",
     "require_int",

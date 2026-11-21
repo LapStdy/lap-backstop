@@ -132,3 +132,21 @@ def test_decode_ignores_unknown_fields() -> None:
 def test_encode_rejects_unsupported_object() -> None:
     with pytest.raises(WorkerPayloadError):
         rpc_types.encode_value(object())
+
+
+def test_verdict_reason_over_limit_is_payload_error() -> None:
+    """结论原因超 4096 字符：解码按载荷错误拒绝，消息含字段与上限，不进入领域对象。"""
+    verdict = Verdict(
+        status=VerdictStatus.COMPLETED,
+        policy_id="p-1",
+        confidence=1.0,
+        reason="超" * 4097,
+        checks=(),
+        evidence_ids=(),
+        created_at=NOW,
+    )
+    with pytest.raises(WorkerPayloadError) as raised:
+        rpc_types.decode_verdict(rpc_types.encode_verdict(verdict))
+    message = str(raised.value)
+    assert "verdict.reason" in message
+    assert "4096" in message

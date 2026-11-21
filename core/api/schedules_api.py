@@ -30,6 +30,7 @@ from core.api.fields import (
 from core.api.runs_api import run_json
 from core.api.wire import ApiResponse, check_if_match, content_etag
 from core.jobs.run_service import JobRunService
+from core.text_limits import NAME_MAX_CHARS
 from storage.db.transaction import transaction
 from storage.defaults import default
 from storage.repositories.job_runs import JobRunRecord, JobRunRepository, NewRun
@@ -226,7 +227,7 @@ def _default_values() -> dict[str, Any]:
 
 def _normalize(merged: dict[str, Any]) -> None:
     """逐字段收窄类型并按 kind 规范 expr 与 at。"""
-    merged["name"] = require_text(merged, "name")
+    merged["name"] = require_text(merged, "name", max_chars=NAME_MAX_CHARS)
     merged["job_template_id"] = require_text(merged, "job_template_id")
     kind = require_enum(merged, "kind", KINDS)
     merged["catch_up"] = require_enum(merged, "catch_up", CATCH_UPS)

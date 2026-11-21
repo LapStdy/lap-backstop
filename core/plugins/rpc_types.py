@@ -30,6 +30,7 @@ from contracts import (
     Verdict,
 )
 from core.plugins.errors import WorkerPayloadError
+from core.text_limits import VERDICT_REASON_MAX_CHARS
 
 _MAPPING_ORIGINS = (Mapping, dict)
 
@@ -182,8 +183,13 @@ def encode_verdict(verdict: Verdict) -> dict[str, Any]:
 
 
 def decode_verdict(value: Any) -> Verdict:
-    """JSON 转结论。"""
-    return decode_record(Verdict, value, "verdict")
+    """JSON 转结论；结论原因超过人读文本上限按载荷错误拒绝，该次调用按 E_PLUGIN 收口。"""
+    verdict = decode_record(Verdict, value, "verdict")
+    if len(verdict.reason) > VERDICT_REASON_MAX_CHARS:
+        raise WorkerPayloadError(
+            f"verdict.reason 超过上限 {VERDICT_REASON_MAX_CHARS} 字符（当前 {len(verdict.reason)}）"
+        )
+    return verdict
 
 
 def encode_check_result(check: CheckResult) -> dict[str, Any]:

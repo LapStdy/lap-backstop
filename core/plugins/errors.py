@@ -47,6 +47,10 @@ class WorkerPayloadError(WorkerError):
     code = "E_PLUGIN"
 
 
+class WorkerUnparsableLineError(WorkerPayloadError):
+    """协议行 JSON 嵌套过深、超出解析栈；与坏 JSON 区分开，按「行无法解析」记账收尾。"""
+
+
 class WorkerTimeoutError(WorkerError):
     """能力调用超过调用超时，worker 已被强杀。"""
 

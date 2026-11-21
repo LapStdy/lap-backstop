@@ -175,3 +175,64 @@ def test_worker_process_reports_version_rejection_with_code(tmp_path: Path) -> N
     finally:
         channel.close()
     assert "E_PLUGIN_VERSION" in str(rejected.value)
+
+
+_DEEP_JSON_TEXT = "[" * 20000 + "]" * 20000
+_IMPORT_MARK_BODY = (
+    "from pathlib import Path\n"
+    "Path({marker!r}).write_text('imported', encoding='utf-8')\n"
+    "PLUGIN = object()\n"
+)
+
+
+def _manifest_with_deep_field() -> str:
+    """合法 manifest 文本里塞一个 20000 层嵌套的未知字段；解析先于字段校验触发。"""
+    return (
+        json.dumps(VALID_MANIFEST, ensure_ascii=False)[:-1]
+        + ', "legacy_notes": '
+        + _DEEP_JSON_TEXT
+        + "}"
+    )
+
+
+def test_deep_manifest_is_rejected_as_manifest_error(tmp_path: Path) -> None:
+    """manifest JSON 嵌套过深：按 E_PLUGIN_MANIFEST 拒绝，入口模块不导入。"""
+    marker = tmp_path / "imported.marker"
+    _make_plugin(
+        tmp_path,
+        "sample",
+        _manifest_with_deep_field(),
+        _IMPORT_MARK_BODY.format(marker=str(marker)),
+    )
+    with pytest.raises(PluginContractError) as rejected:
+        load_plugin(tmp_path, "sample")
+    assert rejected.value.code == "E_PLUGIN_MANIFEST"
+    assert "嵌套" in str(rejected.value)
+    assert not marker.exists()
+
+
+def test_worker_process_reports_deep_manifest_with_code(tmp_path: Path) -> None:
+    """真子进程链路：深嵌套 manifest 经 FAULT 回内核，文案带 E_PLUGIN_MANIFEST。"""
+    plugins_root = tmp_path / "plugins"
+    plugins_root.mkdir()
+    _make_plugin(plugins_root, "late", _manifest_with_deep_field())
+    config = WorkerConfig(
+        plugins_root=plugins_root,
+        limits=WorkerLimits(
+            call_timeout_seconds=2.0,
+            start_timeout_seconds=10.0,
+            cancel_grace_seconds=1.0,
+            max_restarts=2,
+            degraded_retry_seconds=1.0,
+        ),
+    )
+    channel = WorkerChannel("late", config)
+    try:
+        with pytest.raises(WorkerCrashError) as rejected:
+            channel.start()
+    finally:
+        channel.close()
+    message = str(rejected.value)
+    assert "E_PLUGIN_MANIFEST" in message
+    assert "嵌套" in message
+    assert "启动即退出" not in message

@@ -14,12 +14,13 @@ from typing import Any, Final, Protocol
 from contracts import Clock, ContractError, ErrorCode, RunState
 from core.api import run_store
 from core.api.ctx import RequestCtx
-from core.api.fields import require_timestamp
+from core.api.fields import check_text_length, require_timestamp
 from core.api.run_store import RunJson
 from core.api.wire import ApiResponse, FileBody
 from core.events.evidence import EvidenceService
 from core.jobs.errors import IllegalRunTransitionError, RunNotFoundError
 from core.jobs.run_service import SHUTDOWN_REASON, JobRunService
+from core.text_limits import CANCEL_REASON_MAX_CHARS
 from storage.repositories.evidence import EvidenceRepository, EvidenceRow
 from storage.repositories.job_runs import JobRunRecord
 from storage.repositories.run_phases import RunPhaseRepository, RunPhaseRow
@@ -200,6 +201,7 @@ def _stop_reason(ctx: RequestCtx) -> str:
         raise ContractError(ErrorCode.BAD_REQUEST, "请求体必须是 JSON 对象")
     value = ctx.body.get("reason")
     if isinstance(value, str) and value:
+        check_text_length("reason", value, CANCEL_REASON_MAX_CHARS)
         if value == SHUTDOWN_REASON:
             raise ContractError(
                 ErrorCode.BAD_REQUEST,

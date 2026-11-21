@@ -6,28 +6,143 @@ stderr 尾巴与降级预算。失败时结束整棵进程树，避免插件拉�
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import io
 import queue
 import subprocess
 import threading
 import time
 from collections import deque
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NoReturn, cast
 
 from contracts import Logger
 from core.logging import NullLogger
 from core.plugins import rpc
-from core.plugins.errors import PluginDegradedError, WorkerCrashError, WorkerPayloadError
+from core.plugins.errors import (
+    PluginDegradedError,
+    WorkerCrashError,
+    WorkerPayloadError,
+    WorkerUnparsableLineError,
+)
 from core.plugins.worker_options import WorkerConfig, WorkerLimits
 from core.plugins.worker_process import close_streams, terminate_tree
 
 _POLL_SECONDS: Final = 0.05
 _STDERR_LINES: Final = 20
 _MAX_LINE_CHARS: Final = 8 * 1024 * 1024
+_READ_CHUNK_BYTES: Final = 64 * 1024
 # 降级原因的兜底描述：失败路径都应传入具体形态，取不到时才有它。
 _DEFAULT_DEGRADED_REASON: Final = "worker 故障"
+_TOO_LARGE_REASON: Final = "协议单行超上限"
+_UNPARSABLE_REASON: Final = "协议行无法解析"
+_WORKER_PROTOCOL_VIOLATION: Final = "worker.protocol_violation"
+
+
+@dataclass(frozen=True, slots=True)
+class _Violation:
+    """读线程发现的协议越界：行超上限或行无法解析；由等待结果的调用收尾记账。"""
+
+    kind: str
+    reason: str
+    detail: str
+    fields: Mapping[str, object]
+
+
+_SessionMessage = dict[str, Any] | _Violation | None
+
+
+def _too_large_violation(drained_chars: int) -> _Violation:
+    """超上限单行的收尾信息：整行丢弃，字符数进日志载荷。"""
+    return _Violation(
+        kind="too_large",
+        reason=_TOO_LARGE_REASON,
+        detail=f"单行 {drained_chars} 字符超过上限 {_MAX_LINE_CHARS}，整行丢弃",
+        fields={
+            "kind": "too_large",
+            "limit_chars": _MAX_LINE_CHARS,
+            "drained_chars": drained_chars,
+        },
+    )
+
+
+def _unparsable_violation() -> _Violation:
+    """无法解析行的收尾信息：解析栈放不下的行折成载荷错误，不再当进程退出。"""
+    return _Violation(
+        kind="unparsable",
+        reason=_UNPARSABLE_REASON,
+        detail="协议行 JSON 嵌套过深，解析器无法在栈内完成",
+        fields={"kind": "unparsable"},
+    )
+
+
+def _pump_lines(stream: io.BufferedReader, messages: queue.Queue[_SessionMessage]) -> None:
+    """按块读 stdout 字节流、增量解码并按行分派；超上限的行边读边丢。
+
+    read1 只取管道里已有的字节，短消息不必凑满一块才返回；跨块的未完行只在低于
+    上限时暂存，一旦越界就整行丢弃、字符数记进越界载荷，直到行尾才报——后续行
+    不会与调用 id 错位。
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    carry = ""
+    drained: int | None = None
+    while True:
+        chunk = stream.read1(_READ_CHUNK_BYTES)
+        text = decoder.decode(chunk, final=not chunk)
+        if not chunk and not text:
+            break
+        if not text:
+            continue
+        segments = text.split("\n")
+        for segment in segments[:-1]:
+            if drained is not None:
+                messages.put(_too_large_violation(drained + len(segment) + 1))
+                return
+            if _dispatch_line(carry + segment, messages):
+                return
+            carry = ""
+        tail = segments[-1]
+        if drained is not None:
+            drained += len(tail)
+        elif len(carry) + len(tail) > _MAX_LINE_CHARS:
+            drained = len(carry) + len(tail)
+            carry = ""
+        else:
+            carry += tail
+    if drained is not None:
+        messages.put(_too_large_violation(drained))
+        return
+    if carry:
+        _dispatch_line(carry, messages)
+
+
+def _dispatch_line(line: str, messages: queue.Queue[_SessionMessage]) -> bool:
+    """分派一条完整行；返回 True 表示读线程应停止（已入队越界或坏行哨兵）。"""
+    text = line.strip()
+    if not text:
+        return False
+    try:
+        messages.put(rpc.decode_line(text))
+    except WorkerUnparsableLineError:
+        messages.put(_unparsable_violation())
+        return True
+    except WorkerPayloadError:
+        messages.put(None)
+        return True
+    return False
+
+
+def _fail_violation(session: ChannelSession, violation: _Violation, where: str) -> NoReturn:
+    """协议越界的统一收尾：记 WARN，进程树结束并按可辨原因计入降级预算。"""
+    session._log.warn(
+        {"event": _WORKER_PROTOCOL_VIOLATION, "plugin_id": session.plugin_id, **violation.fields}
+    )
+    tail = session._stderr_tail()
+    session.fail_process(reason=violation.reason)
+    raise WorkerCrashError(f"{where}：{violation.reason}（{violation.detail}）：{tail}")
 
 
 class ChannelSession:
@@ -48,7 +163,7 @@ class ChannelSession:
         self._process: subprocess.Popen[str] | None = None
         self._reader: threading.Thread | None = None
         self._stderr_reader: threading.Thread | None = None
-        self._messages: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        self._messages: queue.Queue[_SessionMessage] = queue.Queue()
         self._stderr: deque[str] = deque(maxlen=_STDERR_LINES)
         self._restart_failures = 0
         self._degraded_until: float | None = None
@@ -143,6 +258,8 @@ class ChannelSession:
             tail = self._stderr_tail()
             self.fail_process(reason="调用中退出")
             raise WorkerCrashError(f"worker 在调用中退出：{tail}")
+        if isinstance(reply, _Violation):
+            _fail_violation(self, reply, "worker 协议越界")
         return reply
 
     def fail_process(
@@ -208,7 +325,7 @@ class ChannelSession:
             encoding="utf-8",
             bufsize=1,
         )
-        messages: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        messages: queue.Queue[_SessionMessage] = queue.Queue()
         self._process = process
         self._messages = messages
         self._reader = threading.Thread(
@@ -227,7 +344,7 @@ class ChannelSession:
         self._stderr_reader.start()
         self._await_ready(messages)
 
-    def _await_ready(self, messages: queue.Queue[dict[str, Any] | None]) -> None:
+    def _await_ready(self, messages: queue.Queue[_SessionMessage]) -> None:
         deadline = time.monotonic() + self._config.limits.start_timeout_seconds
         while True:
             remaining = deadline - time.monotonic()
@@ -242,6 +359,8 @@ class ChannelSession:
                 tail = self._stderr_tail()
                 self.fail_process(reason="启动即退出")
                 raise WorkerCrashError(f"插件 {self.plugin_id} 启动即退出：{tail}")
+            if isinstance(message, _Violation):
+                _fail_violation(self, message, f"插件 {self.plugin_id} 启动即遇到协议越界")
             kind = message.get("kind")
             if kind == rpc.FAULT:
                 self.fail_process(reason="加载失败")
@@ -264,26 +383,21 @@ class ChannelSession:
     def _read_stdout(
         self,
         process: subprocess.Popen[str],
-        messages: queue.Queue[dict[str, Any] | None],
+        messages: queue.Queue[_SessionMessage],
     ) -> None:
-        """只把本世代进程的消息写进本世代队列，旧线程不会污染新会话。"""
+        """只把本世代进程的消息写进本世代队列，旧线程不会污染新会话。
+
+        行按块读进再拼：超上限的行在块边界判出并整行丢弃，超限行不驻留内核内存；
+        读线程发现的越界折成队列里的 _Violation，由等待结果的调用统一收尾。
+        """
         stream = process.stdout
         if stream is None:
             messages.put(None)
             return
+        # 文本包装层从不读取；从它的字节层 read1，短消息不会被「凑满一块」阻塞。
+        raw = cast(io.BufferedReader, cast(io.TextIOWrapper, stream).buffer)
         try:
-            for line in stream:
-                text = line.strip()
-                if not text:
-                    continue
-                if len(text) > _MAX_LINE_CHARS:
-                    messages.put(None)
-                    return
-                try:
-                    messages.put(rpc.decode_line(text))
-                except WorkerPayloadError:
-                    messages.put(None)
-                    return
+            _pump_lines(raw, messages)
         except (OSError, ValueError):
             pass
         finally:

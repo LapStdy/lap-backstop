@@ -40,7 +40,7 @@ def _load_manifest(plugins_root: Path, plugin_id: str) -> Manifest:
 
 
 def _read_manifest(plugins_root: Path, plugin_id: str) -> Mapping[str, Any]:
-    """读 plugin.json 并解析成对象；文件读不到与 JSON 非法分开报告，方便排障。"""
+    """读 plugin.json 并解析成对象；文件读不到、JSON 非法与嵌套过深分开报告，方便排障。"""
     path = plugins_root / plugin_id / "plugin.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -52,6 +52,8 @@ def _read_manifest(plugins_root: Path, plugin_id: str) -> Mapping[str, Any]:
         raise _rejection(
             ErrorCode.PLUGIN_MANIFEST, plugin_id, f"manifest 不是合法 JSON：{error}"
         ) from error
+    except RecursionError as error:
+        raise _rejection(ErrorCode.PLUGIN_MANIFEST, plugin_id, "manifest JSON 嵌套过深") from error
     if not isinstance(data, Mapping):
         raise _rejection(ErrorCode.PLUGIN_MANIFEST, plugin_id, "manifest 根必须是对象")
     return data

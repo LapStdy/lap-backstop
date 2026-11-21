@@ -215,10 +215,11 @@ class _StubSupervisor:
 
 
 class _RecordingLogger:
-    """只留 error 行的记录器；断言维护失败进了日志。"""
+    """只留 warn 与 error 行的记录器；断言维护失败与批次让位进了日志。"""
 
     def __init__(self) -> None:
         self.errors: list[dict[str, Any]] = []
+        self.warns: list[dict[str, Any]] = []
 
     def debug(self, fields: Mapping[str, Any]) -> None:
         return None
@@ -227,7 +228,7 @@ class _RecordingLogger:
         return None
 
     def warn(self, fields: Mapping[str, Any]) -> None:
-        return None
+        self.warns.append(dict(fields))
 
     def error(self, fields: Mapping[str, Any]) -> None:
         self.errors.append(dict(fields))
