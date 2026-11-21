@@ -125,10 +125,10 @@ def installed_plugin_ids(plugins_root: Path) -> tuple[str, ...]:
 
 
 def _manifest_version(plugins_root: Path, plugin_id: str) -> str:
-    """读 manifest 里的版本；插件已启动说明文件可解析，读不到按空串记。"""
+    """读 manifest 里的版本；插件已启动说明文件可解析，解析栈放不下或读不到按空串记。"""
     try:
         data = json.loads((plugins_root / plugin_id / "plugin.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return ""
     version = data.get("version") if isinstance(data, dict) else None
     return version if isinstance(version, str) else ""
