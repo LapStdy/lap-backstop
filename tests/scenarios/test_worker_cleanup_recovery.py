@@ -9,7 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from contracts import EnvironmentRef, PhaseResult, RunContext, RunState
+from contracts import EnvironmentRef, EventType, PhaseResult, RunContext, RunState
 from core.clock import VirtualClock
 from core.jobs.run_service import JobRunService
 from core.plugins.registry import PluginCapabilities, PluginRegistry
@@ -19,6 +19,7 @@ from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, Fake
 from tests.scenarios.worker_lifecycle_support import (
     TEMPLATE_ID,
     _registry_with,
+    orphan_recovery_finished,
     prepare_run,
 )
 
@@ -192,6 +193,53 @@ def test_cleanup_exception_aborts_with_plugin_crash_when_budget_remains(
     assert result.error_code == "E_PLUGIN_CRASH"
     assert provider.calls.count("cleanup") == 1
     assert LeaseService(connection, clock).active_for_run(run_id) == ()
+
+
+def test_cleanup_exception_aborts_with_paired_recovery_events(
+    env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """cleaning 中停手不试插件动作：abort 决策恰一对 started/finished，无孤儿 finished。"""
+    connection, clock, runs, data_root = env
+    run_id = prepare_run(connection, runs, "instant")
+    provider = _FailingCleanupProvider()
+    script = FakeScriptAdapter()
+    result = WorkerExecutor(
+        connection,
+        clock,
+        _registry_with(environment=provider, script=script),
+        ExecutorOptions(data_root=data_root),
+    ).execute(run_id)
+    assert result.state is RunState.FAILED
+    assert result.error_code == "E_PLUGIN_CRASH"
+    assert provider.calls.count("cleanup") == 1
+    assert "reset" not in provider.calls
+    assert "recover" not in script.calls
+    events = runs.events(run_id)
+    abort_started = [
+        event
+        for event in events
+        if event.type == EventType.RECOVERY_STARTED.value and event.payload.get("action") == "abort"
+    ]
+    abort_finished = [
+        event
+        for event in events
+        if event.type == EventType.RECOVERY_FINISHED.value
+        and event.payload.get("action") == "abort"
+    ]
+    assert len(abort_started) == 1
+    assert abort_started[0].payload.get("attempt") == 1
+    assert len(abort_finished) == 1
+    assert abort_finished[0].payload.get("result") == "aborted"
+    assert orphan_recovery_finished(events) == []
+    changed = [event for event in events if event.type == EventType.RUN_STATE_CHANGED.value]
+    terminal = [event for event in changed if event.payload.get("to_state") == "failed"]
+    assert len(terminal) == 1
+    assert terminal[0].payload.get("reason") == "aborted"
+    run_finished = [event for event in events if event.type == EventType.RUN_FINISHED.value]
+    assert len(run_finished) == 1
+    assert run_finished[0].payload.get("status") == "failed"
+    assert abort_started[0].seq < terminal[0].seq
+    assert run_finished[0].seq < abort_finished[0].seq
 
 
 def test_recovery_retry_cleans_once_per_attempt(

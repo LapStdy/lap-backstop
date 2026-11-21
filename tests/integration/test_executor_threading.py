@@ -17,7 +17,14 @@ from pathlib import Path
 
 import pytest
 
-from contracts import RunContext, RunState, ScriptHandle, ScriptObservation, ScriptRef
+from contracts import (
+    EventType,
+    RunContext,
+    RunState,
+    ScriptHandle,
+    ScriptObservation,
+    ScriptRef,
+)
 from core import supervisor_leases
 from core.clock import VirtualClock
 from core.jobs.phases import PhaseTracker
@@ -404,6 +411,22 @@ def test_unexpected_adapter_exception_fails_run_and_tick_continues(
     event_types = [event.type for event in runs.events(run_id)]
     assert "recovery.started" in event_types
     assert "recovery.finished" in event_types
+    # 预算耗尽路径的 abort 决策恰一对：补事件不得在这里多写第二条 started。
+    recovery_events = runs.events(run_id)
+    abort_started = [
+        event
+        for event in recovery_events
+        if event.type == EventType.RECOVERY_STARTED.value and event.payload.get("action") == "abort"
+    ]
+    abort_finished = [
+        event
+        for event in recovery_events
+        if event.type == EventType.RECOVERY_FINISHED.value
+        and event.payload.get("action") == "abort"
+    ]
+    assert len(abort_started) == 1
+    assert len(abort_finished) == 1
+    assert abort_finished[0].payload.get("result") == "exhausted"
     logged = _log_entries(log_path)
     assert any(entry.get("event") == "executor.error" for entry in logged), "异常没有记日志"
     residual = connection.execute(

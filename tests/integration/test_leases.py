@@ -190,6 +190,31 @@ def test_expire_reclaims_leases_and_writes_core_event(
     ).fetchone()
     assert global_row is not None
     assert int(global_row[0]) == 1
+    # 回收事务提交后库里不出现 expiring：对账方看到的活跃状态只有 leased。
+    row_states = connection.execute(
+        "SELECT state FROM resource_leases WHERE resource_id = 'env-res'"
+    ).fetchall()
+    assert [str(row[0]) for row in row_states] == ["released"]
+    expiring_rows = connection.execute(
+        "SELECT COUNT(*) FROM resource_leases WHERE state = 'expiring'"
+    ).fetchone()
+    assert expiring_rows is not None and int(expiring_rows[0]) == 0
+    released_payload = json.loads(
+        str(
+            connection.execute(
+                "SELECT payload FROM run_events WHERE type = 'resource.released'"
+            ).fetchone()[0]
+        )
+    )
+    assert released_payload["reason"] == "expired"
+    core_payload = json.loads(
+        str(
+            connection.execute(
+                "SELECT payload FROM events_global WHERE type = 'core.event'"
+            ).fetchone()[0]
+        )
+    )
+    assert core_payload["event"] == "core.lease_expired"
 
 
 def test_resource_can_be_reacquired_after_release(
