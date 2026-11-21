@@ -79,6 +79,19 @@ def error_message_of(response: ApiResponse) -> str:
     return str(error["message"])
 
 
+def test_template_name_over_limit_returns_bad_request(app: ApiApp) -> None:
+    """模板名超 200 字符：400 E_BAD_REQUEST，消息含字段与上限；不落库不截断。"""
+    response = call(
+        app, "POST", "/api/v1/job-templates", CallOptions(body={**MINIMAL, "name": "名" * 500})
+    )
+    assert response.status == 400
+    assert error_code_of(response) == "E_BAD_REQUEST"
+    message = error_message_of(response)
+    assert "name" in message
+    assert "200" in message
+    assert body_of(call(app, "GET", "/api/v1/job-templates"))["job_templates"] == []
+
+
 def test_create_defaults_and_payload_roundtrip(app: ApiApp) -> None:
     full = {
         **MINIMAL,

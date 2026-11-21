@@ -212,3 +212,17 @@ def test_put_out_of_range_minutes_rejected_and_row_kept(runtime: Runtime) -> Non
     detail = call(runtime, "GET", f"/api/v1/schedules/{schedule_id}")
     assert detail.status == 200
     assert body_of(detail)["schedule"]["deadline_minutes"] == 180
+
+
+def test_schedule_name_over_limit_returns_bad_request(runtime: Runtime) -> None:
+    """调度名超 200 字符：400 E_BAD_REQUEST，消息含字段与上限；不落库。"""
+    response = call(
+        runtime, "POST", "/api/v1/schedules", CallOptions(body={**MINIMAL, "name": "名" * 500})
+    )
+    assert response.status == 400
+    assert response_code(response) == "E_BAD_REQUEST"
+    message = body_of(response)["error"]["message"]
+    assert "name" in str(message)
+    assert "200" in str(message)
+    listing = call(runtime, "GET", "/api/v1/schedules")
+    assert body_of(listing)["schedules"] == []

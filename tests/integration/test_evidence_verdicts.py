@@ -24,6 +24,7 @@ from core.clock import VirtualClock
 from core.events.evidence import EvidenceDraft, EvidenceService
 from core.events.verdicts import MissingEvidenceError, VerdictPolicyError, VerdictService
 from core.jobs.run_service import JobRunService
+from core.text_limits import TextTooLong
 from storage import migrate, open_database
 from storage.repositories.job_runs import NewRun
 from storage.repositories.verdicts import VerdictRepository
@@ -162,6 +163,30 @@ def test_hash_peak_memory_independent_of_file_size(
     ).fetchone()
     assert row is not None
     assert int(row[0]) == 1
+
+
+def test_evidence_summary_over_limit_is_rejected_before_insert(
+    env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """证据摘要超 4096 字符：登记按 TextTooLong 拒绝，evidence 行与事件都不落。"""
+    connection, clock, runs, evidence_root = env
+    run_id = runs.non_terminal()[0].id
+    target = evidence_root / "shot.log"
+    target.write_text("hello", encoding="utf-8")
+    service = EvidenceService(connection, evidence_root, clock)
+
+    with pytest.raises(TextTooLong):
+        service.record(
+            run_id,
+            EvidenceDraft(kind=EvidenceKind.LOG, path=Path("shot.log"), summary="超" * 4097),
+        )
+
+    assert service.for_run(run_id) == ()
+    row = connection.execute(
+        "SELECT COUNT(*) FROM run_events WHERE type = 'evidence' AND run_id = ?", (run_id,)
+    ).fetchone()
+    assert row is not None
+    assert int(row[0]) == 0
 
 
 def test_verdict_without_evidence_is_rejected(
