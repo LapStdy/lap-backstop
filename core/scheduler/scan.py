@@ -139,11 +139,9 @@ class ScheduleScanner:
     ) -> tuple[JobRunRecord, ...]:
         if spec.next_run_at is None:
             with transaction(self._connection):
-                self._schedules.set_next_run(
-                    spec.id,
-                    next_occurrence(spec, moment),
-                    updated_at=moment,
-                )
+                if not self._is_row_unchanged(row):
+                    return ()
+                self._set_next_run(spec, moment)
             return ()
         trigger = spec.next_run_at - timedelta(minutes=spec.preheat_minutes)
         if moment < trigger:
@@ -152,26 +150,46 @@ class ScheduleScanner:
             # 补跑暂停时把已到点的发生点整段跳过，next_run_at 照常推进；
             # 时钟不可信期间的欠账不补，等暂停解除后从下一个发生点继续。
             occurrences = () if paused else plan_missed(spec, moment)
-            advance_from = moment
+            is_due = True
         else:
+            # 预热只提前建 run，不推进 next_run_at：发生点保持到到点，由到点分支推进；
+            # 窗口内重复扫描命中幂等键，不重复建（docs/09 预热）。
             occurrences = (Occurrence(scheduled_at=spec.next_run_at),)
-            advance_from = spec.next_run_at
-        created: list[JobRunRecord] = []
+            is_due = False
         with transaction(self._connection):
-            for occurrence in occurrences:
-                record, is_new = self._runs.create_scheduled(
-                    _new_run(row, occurrence, moment),
-                    merged_scheduled_ats=occurrence.merged_scheduled_ats,
-                )
-                if is_new or record.state is RunState.SCHEDULED:
-                    self._runs.enqueue(record.id)
-                created.append(record)
-            self._schedules.set_next_run(
-                spec.id,
-                next_occurrence(spec, advance_from),
-                updated_at=moment,
-            )
+            if not self._is_row_unchanged(row):
+                return ()
+            created = self._create_runs(row, moment, occurrences)
+            if is_due:
+                self._set_next_run(spec, moment)
         return tuple(created)
+
+    def _create_runs(
+        self,
+        row: ScheduleRow,
+        moment: datetime,
+        occurrences: tuple[Occurrence, ...],
+    ) -> list[JobRunRecord]:
+        """按幂等键创建发生点的运行并入队；只返回本次新建的运行。"""
+        created: list[JobRunRecord] = []
+        for occurrence in occurrences:
+            record, is_new = self._runs.create_scheduled(
+                _new_run(row, occurrence, moment),
+                merged_scheduled_ats=occurrence.merged_scheduled_ats,
+            )
+            if is_new or record.state is RunState.SCHEDULED:
+                self._runs.enqueue(record.id)
+            if is_new:
+                created.append(record)
+        return created
+
+    def _set_next_run(self, spec: ScheduleSpec, moment: datetime) -> None:
+        self._schedules.set_next_run(spec.id, next_occurrence(spec, moment), updated_at=moment)
+
+    def _is_row_unchanged(self, row: ScheduleRow) -> bool:
+        """写前重读该行：行在 tick 读入后被编辑或删除就让位（docs/09 编辑与重算）。"""
+        fresh = self._schedules.get(row.id)
+        return fresh is not None and fresh.updated_at == row.updated_at
 
 
 def schedule_of(
