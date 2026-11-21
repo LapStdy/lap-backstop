@@ -17,6 +17,7 @@ from contracts import (
     ScriptState,
     StopMode,
 )
+from core.worker.run_progress import RunProgressRegistry
 from core.worker.run_scope import RunScope
 from storage.defaults import default
 
@@ -42,14 +43,17 @@ class ScriptRun:
         script: ScriptAdapter,
         log: Logger,
         sleep: Callable[[float], None] | None = None,
+        progress: RunProgressRegistry | None = None,
     ) -> None:
-        """注入脚本适配器、日志出口与等待动作；时钟与取消令牌从运行上下文取。
+        """注入脚本适配器、日志出口、等待动作与推进证据登记。
 
         等待动作缺省睡真实时间；测试注入推进虚拟时钟的动作（core_control 同款）。
+        证据登记缺省自建一份：单测直接构造时写进去无人读，等价丢弃。
         """
         self._script = script
         self._log = log
         self._sleep = time.sleep if sleep is None else sleep
+        self._progress = progress if progress is not None else RunProgressRegistry()
 
     def launch(self, scope: RunScope) -> ScriptHandle:
         """按模板配置启动脚本，并把句柄记到运行范围上供停止与恢复使用。"""
@@ -75,6 +79,8 @@ class ScriptRun:
         observations = 0
         while True:
             observation = self._script.observe(handle, scope.context)
+            # 每次观察返回都是一次推进：执行期证据只在这里有节律地刷新（docs/09）。
+            self._progress.touch(scope.run_id, scope.context.clock.utc_now())
             if observation.state is not ScriptState.RUNNING:
                 return observation
             if scope.context.cancel.is_cancelled():
