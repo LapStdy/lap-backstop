@@ -32,6 +32,13 @@ def test_backup_section_carries_evidence_mirror_threshold() -> None:
     assert default("backup", "evidence_mirror_threshold_gb") == 20
 
 
+def test_retention_batch_keys_are_pinned() -> None:
+    assert default("retention", "purge_batch_runs") == 500
+    assert default("retention", "purge_batch_rows") == 5000
+    for key in ("purge_batch_runs", "purge_batch_rows"):
+        assert 1 <= int(default("retention", key)) <= 32766
+
+
 def test_unknown_key_reports_section_and_key() -> None:
     with pytest.raises(KeyError) as excinfo:
         default("worker", "does_not_exist")

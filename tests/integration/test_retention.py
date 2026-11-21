@@ -106,6 +106,26 @@ def seed_run_event(connection: sqlite3.Connection, run_id: str, *, at: datetime 
     )
 
 
+def seed_run_events(
+    connection: sqlite3.Connection,
+    run_id: str,
+    total: int,
+    *,
+    at: datetime = NOW,
+) -> None:
+    """给一条运行插 total 条事件；分批用例靠行数上限断言每批删多少。"""
+    for seq in range(1, total + 1):
+        connection.execute(
+            "INSERT INTO run_events (id, run_id, seq, type, ts, payload) "
+            "VALUES (?, ?, ?, 'run.created', ?, '{}')",
+            (f"r:{run_id}:{seq}", run_id, seq, format_at(at)),
+        )
+
+
+def deferred_logs(logger: _RecordingLogger) -> list[dict[str, Any]]:
+    return [fields for fields in logger.warns if fields.get("event") == "retention.batch_deferred"]
+
+
 def seed_phase(connection: sqlite3.Connection, run_id: str) -> None:
     connection.execute(
         "INSERT INTO run_phases (id, run_id, phase, attempt, state, timeout_seconds) "
@@ -215,10 +235,11 @@ class _StubSupervisor:
 
 
 class _RecordingLogger:
-    """只留 error 行的记录器；断言维护失败进了日志。"""
+    """只留 warn 与 error 行的记录器；断言维护失败与批次让位进了日志。"""
 
     def __init__(self) -> None:
         self.errors: list[dict[str, Any]] = []
+        self.warns: list[dict[str, Any]] = []
 
     def debug(self, fields: Mapping[str, Any]) -> None:
         return None
@@ -227,7 +248,7 @@ class _RecordingLogger:
         return None
 
     def warn(self, fields: Mapping[str, Any]) -> None:
-        return None
+        self.warns.append(dict(fields))
 
     def error(self, fields: Mapping[str, Any]) -> None:
         self.errors.append(dict(fields))
@@ -492,3 +513,131 @@ def test_non_terminal_run_evidence_is_untouched(
     assert count(database, "job_runs") == 1
     assert outcome.runs_deleted == 0
     assert outcome.evidence_files_deleted == 0
+
+
+def test_pass_deletes_at_most_batch_and_logs_deferred(
+    database: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """单次到点清理最多删一个批次的终态运行；没删完记 WARN，剩余行留在库里。"""
+    clock = VirtualClock(local_moment(3, 30))
+    for index in range(120):
+        seed_run(database, f"run-{index:03d}", created_at=NOW - timedelta(days=120))
+    logger = _RecordingLogger()
+    runner = RetentionRunner(
+        database,
+        clock,
+        data_root=tmp_path,
+        options=RetentionOptions(log=logger, policy=policy_with(purge_batch_runs=50)),
+    )
+
+    outcome = runner.run_once()
+
+    assert outcome is not None
+    assert outcome.runs_deleted == 50
+    assert count(database, "job_runs") == 70
+    assert deferred_logs(logger) == [
+        {"event": "retention.batch_deferred", "table": "job_runs", "limit": 50, "deleted": 50}
+    ]
+    assert pruned_on(database) is not None
+
+
+def test_deferred_rows_are_deleted_on_following_day_passes(
+    database: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """没删完的行由次日的到点清理继续删；结果事件每天一条，detail 键不变。"""
+    clock = VirtualClock(local_moment(3, 30))
+    for index in range(120):
+        seed_run(database, f"run-{index:03d}", created_at=NOW - timedelta(days=120))
+    runner = RetentionRunner(
+        database,
+        clock,
+        data_root=tmp_path,
+        options=RetentionOptions(policy=policy_with(purge_batch_runs=50)),
+    )
+
+    deleted: list[int] = []
+    for _ in range(3):
+        outcome = runner.run_once()
+        assert outcome is not None
+        deleted.append(outcome.runs_deleted)
+        clock.advance(timedelta(days=1))
+
+    assert deleted == [50, 50, 20]
+    assert count(database, "job_runs") == 0
+    payloads = pruned_payloads(database)
+    assert len(payloads) == 3
+    assert set(payloads[0]["detail"]) == {
+        "date",
+        "evidence_files_deleted",
+        "evidence_bytes_freed",
+        "evidence_bytes_after",
+        "run_events_deleted",
+        "run_phases_deleted",
+        "verdicts_deleted",
+        "runs_deleted",
+        "advisor_deleted",
+        "log_files_deleted",
+    }
+
+
+def test_batch_bound_keeps_placeholders_under_sqlite_limit(
+    database: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """一条 DELETE 的绑定参数随批次上限封顶；SQLite 实测参数上限 32766 不再可达。"""
+    clock = VirtualClock(local_moment(3, 30))
+    for index in range(120):
+        seed_run(database, f"run-{index:03d}", created_at=NOW - timedelta(days=120))
+    deletes: list[str] = []
+
+    def record(statement: str) -> None:
+        if statement.lstrip().upper().startswith("DELETE"):
+            deletes.append(statement)
+
+    database.set_trace_callback(record)
+    try:
+        runner = RetentionRunner(
+            database,
+            clock,
+            data_root=tmp_path,
+            options=RetentionOptions(policy=policy_with(purge_batch_runs=50)),
+        )
+        outcome = runner.run_once()
+    finally:
+        database.set_trace_callback(None)
+
+    assert outcome is not None
+    assert outcome.runs_deleted == 50
+    assert deletes
+    for statement in deletes:
+        assert statement.count("?") <= 50, statement
+
+
+def test_events_cut_deletes_at_most_rows_per_table(
+    database: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """事件行按 purge_batch_rows 分批删：一次 pass 一张表最多一批，次日继续直到删净。"""
+    clock = VirtualClock(local_moment(3, 30))
+    for index in range(20):
+        run_id = f"run-{index:02d}"
+        seed_run(database, run_id, created_at=NOW - timedelta(days=40))
+        seed_run_events(database, run_id, 3)
+    runner = RetentionRunner(
+        database,
+        clock,
+        data_root=tmp_path,
+        options=RetentionOptions(policy=policy_with(purge_batch_rows=5)),
+    )
+
+    totals: list[int] = []
+    for _ in range(15):
+        outcome = runner.run_once()
+        assert outcome is not None
+        assert outcome.run_events_deleted <= 5
+        totals.append(outcome.run_events_deleted)
+        if count(database, "run_events") == 0:
+            break
+        clock.advance(timedelta(days=1))
+
+    assert count(database, "run_events") == 0
+    assert sum(totals) == 60
+    assert count(database, "job_runs") == 20
