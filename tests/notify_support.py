@@ -54,6 +54,8 @@ class FakeServer:
         self.status = 200
         self.body = b"{}"
         self.delay_seconds = 0.0
+        self.location: str | None = None
+        self.raw_response: bytes | None = None
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
@@ -77,9 +79,15 @@ def _make_handler(owner: FakeServer) -> type[BaseHTTPRequestHandler]:
             owner.requests.append(
                 {"path": self.path, "headers": dict(self.headers.items()), "body": raw}
             )
+            if owner.raw_response is not None:
+                self.close_connection = True
+                self.wfile.write(owner.raw_response)
+                return
             if owner.delay_seconds > 0:
                 time.sleep(owner.delay_seconds)
             self.send_response(owner.status)
+            if owner.location is not None:
+                self.send_header("Location", owner.location)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(owner.body)))
             self.end_headers()

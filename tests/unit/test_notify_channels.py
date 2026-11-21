@@ -1,4 +1,8 @@
-"""三渠道 HTTP 客户端：本地假服务覆盖成功、4xx、5xx、超时、坏应答与请求形态。"""
+"""三渠道 HTTP 客户端：本地假服务覆盖成功、4xx、5xx、超时、坏应答与请求形态。
+
+出站目标判定在 tests/unit/test_notify_egress.py 专测；本文件假服务在回环，
+模块级放行缝只放行地址校验，不改变任何断言。
+"""
 
 from __future__ import annotations
 
@@ -16,12 +20,19 @@ import pytest
 from contracts import Notification, NotificationLevel, Notifier, RunContext
 from core.clock import SystemClock
 from core.logging import NullLogger
+from core.notify import channels as notify_channels
 from core.notify.channels import DingTalkChannel, NtfyChannel, ServerChanChannel
 from core.worker.executor import CancelFlag
 from tests.notify_support import FakeServer
 
 TITLE = "标题"
 BODY = "正文行一\n正文行二"
+
+
+@pytest.fixture(autouse=True)
+def allow_loopback_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """假服务在回环：放行出站目标校验，本文件只测渠道 HTTP 行为。"""
+    monkeypatch.setattr(notify_channels, "reject_reason", lambda url: None, raising=False)
 
 
 def _message(level: NotificationLevel = NotificationLevel.INFO) -> Notification:
@@ -187,6 +198,53 @@ def test_ntfy_rejects_multi_segment_topic(tmp_path: Path, fake_server: FakeServe
     result = channel.send(_ctx(tmp_path), _message())
     assert not result.ok
     assert not fake_server.requests
+
+
+def test_redirect_is_not_followed(tmp_path: Path, fake_server: FakeServer) -> None:
+    target = FakeServer()
+    try:
+        fake_server.status = 302
+        fake_server.location = f"{target.base_url}/hook"
+        fake_server.body = b"redirect-marker"
+        channel = DingTalkChannel(webhook=f"{fake_server.base_url}/robot/send")
+        result = channel.send(_ctx(tmp_path), _message())
+        assert not result.ok
+        assert "重定向" in result.detail
+        assert result.meta["reason"] == "redirect"
+        assert "redirect-marker" not in result.detail
+        assert target.requests == []
+    finally:
+        target.close()
+
+
+def test_error_body_is_not_echoed(tmp_path: Path, fake_server: FakeServer) -> None:
+    fake_server.status = 403
+    fake_server.body = json.dumps({"message": "EchoMarker-9x"}).encode("utf-8")
+    channel = ServerChanChannel(token="SCT123", endpoint=fake_server.base_url)
+    result = channel.send(_ctx(tmp_path), _message())
+    assert not result.ok
+    assert result.error_code == "E_NOTIFY"
+    assert "EchoMarker-9x" not in result.detail
+    assert "EchoMarker-9x" not in json.dumps(result.meta, default=str)
+
+
+def test_malformed_response_line_is_not_echoed(tmp_path: Path, fake_server: FakeServer) -> None:
+    fake_server.raw_response = b"BOGUS/1.1 Marker-Line-9x\r\n\r\nraw-marker"
+    channel = ServerChanChannel(token="SCT123", endpoint=fake_server.base_url)
+    result = channel.send(_ctx(tmp_path), _message())
+    assert not result.ok
+    assert result.error_code == "E_NOTIFY"
+    assert "Marker-Line-9x" not in result.detail
+    assert "raw-marker" not in result.detail
+
+
+def test_non_integer_business_code_is_not_echoed(tmp_path: Path, fake_server: FakeServer) -> None:
+    fake_server.body = json.dumps({"code": "code-marker-9x"}).encode("utf-8")
+    channel = ServerChanChannel(token="SCT123", endpoint=fake_server.base_url)
+    result = channel.send(_ctx(tmp_path), _message())
+    assert not result.ok
+    assert "code-marker-9x" not in result.detail
+    assert "code-marker-9x" not in json.dumps(result.meta, default=str)
 
 
 @pytest.mark.parametrize(

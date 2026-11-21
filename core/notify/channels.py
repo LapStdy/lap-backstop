@@ -2,7 +2,8 @@
 
 实现 docs/05 的 Notifier 能力：send 只做一次投递并返回 DeliveryResult，
 渠道失败不抛异常（契约测试判据）；重试、退避与事件落库由外层负责。
-HTTP 只访问构造时给定的地址，显式超时、默认关闭系统代理、校验 TLS（docs/11 外部调用）。
+HTTP 只访问构造时给定的公网地址：出站前过地址类别判定（core/notify/egress），
+不跟随重定向、不回显应答正文，显式超时、默认关闭系统代理、校验 TLS（ADR 0017）。
 """
 
 from __future__ import annotations
@@ -29,16 +30,26 @@ from contracts import (
 )
 from contracts.types import DeliveryResult
 from core.notify.config import NotifyConfig
+from core.notify.egress import CATEGORY_LABELS, reject_reason
 
 SERVERCHAN_ENDPOINT: Final[str] = "https://sctapi.ftqq.com"
 DEFAULT_TIMEOUT_SECONDS: Final[float] = 10.0
 _RESPONSE_CAP_BYTES: Final[int] = 4096
 _DETAIL_CAP_CHARS: Final[int] = 200
 
-# docs/11 外部调用：默认关闭系统代理，除非配置打开。
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """3xx 一律不跟：redirect_request 返回 None，重定向按 HTTPError 抛给 _post 收口。"""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> urllib.request.Request | None:
+        return None
+
+
+# docs/11 外部调用：默认关闭系统代理，除非配置打开；两个出口都不跟随重定向。
 _NO_PROXY_OPENER: Final[urllib.request.OpenerDirector] = urllib.request.build_opener(
-    urllib.request.ProxyHandler({})
+    urllib.request.ProxyHandler({}), _NoRedirect()
 )
+_PROXY_OPENER: Final[urllib.request.OpenerDirector] = urllib.request.build_opener(_NoRedirect())
 
 # ntfy 的优先级与标签按通知级别取值；数字优先级 3/4/5 对应默认/高/紧急。
 _NTFY_PRIORITY: Final[dict[NotificationLevel, int]] = {
@@ -72,10 +83,6 @@ def _success() -> DeliveryResult:
     return DeliveryResult(ok=True, detail="已投递")
 
 
-def _clip(text: str) -> str:
-    return text[:_DETAIL_CAP_CHARS]
-
-
 def _post(
     request: urllib.request.Request,
     *,
@@ -84,39 +91,63 @@ def _post(
 ) -> tuple[int, bytes]:
     """POST 一次已构造好的请求，返回状态码与截断后的响应体；网络故障抛 ChannelSendError。
 
+    出站目标先过地址类别判定，被拒目标不发起连接；3xx 不跟随（Location
+    不发请求、正文不读），4xx/5xx 只取状态码，失败 detail 不含目标地址、
+    应答正文与异常原文（ADR 0017 不回显）。
+
     Raises:
-        ChannelSendError: 4xx/5xx、超时或连接失败，detail 带人可读原因。
+        ChannelSendError: 目标被拒、重定向、4xx/5xx、超时或连接失败。
     """
+    reject_category = reject_reason(request.full_url)
+    if reject_category is not None:
+        raise ChannelSendError(
+            _failure(
+                f"目标地址被拒绝：{CATEGORY_LABELS.get(reject_category, '地址类别受限')}",
+                reason="target_rejected",
+                category=reject_category,
+            )
+        ) from None
+    opener = _PROXY_OPENER if use_proxy else _NO_PROXY_OPENER
     try:
-        if use_proxy:
-            opener: urllib.request.OpenerDirector | None = None
-        else:
-            opener = _NO_PROXY_OPENER
-        open_url = urllib.request.urlopen if opener is None else opener.open
-        with open_url(request, timeout=timeout_seconds) as response:
+        with opener.open(request, timeout=timeout_seconds) as response:
             return int(response.status), response.read(_RESPONSE_CAP_BYTES)
     except urllib.error.HTTPError as error:
-        detail = _clip(error.read(_RESPONSE_CAP_BYTES).decode("utf-8", errors="replace").strip())
-        raise ChannelSendError(
-            _failure(f"HTTP {error.code}：{detail}", http_status=error.code)
-        ) from None
+        error.close()
+        if 300 <= error.code < 400:
+            raise ChannelSendError(
+                _failure(
+                    f"HTTP {error.code}：重定向不跟随",
+                    http_status=error.code,
+                    reason="redirect",
+                )
+            ) from None
+        raise ChannelSendError(_failure(f"HTTP {error.code}", http_status=error.code)) from None
     except TimeoutError:
         raise ChannelSendError(
             _failure(f"请求超时（上限 {timeout_seconds:g} 秒）", reason="timeout")
         ) from None
     except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
-        raise ChannelSendError(_failure(f"连接失败：{error}", reason="network")) from None
+        raise ChannelSendError(
+            _failure(f"连接失败（{type(error).__name__}）", reason="network")
+        ) from None
 
 
 def _json_field(payload: bytes, key: str, context: str) -> object:
-    """解析渠道应答并取业务码字段；应答不是 JSON 对象视为失败。"""
+    """解析渠道应答并取业务码字段；应答不是 JSON 对象视为失败，正文不进 detail。"""
     try:
         parsed = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise ChannelSendError(_failure(f"{context}：应答不是 JSON（{payload[:80]!r}）")) from None
+        raise ChannelSendError(_failure(f"{context}：应答不是 JSON")) from None
     if not isinstance(parsed, dict):
         raise ChannelSendError(_failure(f"{context}：应答不是 JSON 对象"))
     return parsed.get(key)
+
+
+def _code_detail(context: str, code: object) -> str:
+    """业务码失败的人可读原因：整数照报，非整数不回显远端值（ADR 0017）。"""
+    if isinstance(code, int) and not isinstance(code, bool):
+        return f"{context}：业务码 {code}"
+    return f"{context}：业务码非整数"
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +177,7 @@ class ServerChanChannel:
             return error.result
         if code == 0:
             return _success()
-        return _failure(f"ServerChan HTTP {status}：业务码 {code!r}", http_status=status)
+        return _failure(_code_detail(f"ServerChan HTTP {status}", code), http_status=status)
 
 
 def _signed_dingtalk_url(webhook: str, secret: str) -> str:
@@ -198,7 +229,7 @@ class DingTalkChannel:
             return error.result
         if errcode == 0:
             return _success()
-        return _failure(f"钉钉 HTTP {status}：errcode {errcode!r}", http_status=status)
+        return _failure(_code_detail(f"钉钉 HTTP {status}", errcode), http_status=status)
 
 
 @dataclass(frozen=True, slots=True)

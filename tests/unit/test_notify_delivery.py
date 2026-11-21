@@ -165,6 +165,34 @@ def test_channel_exception_counts_as_failed_attempt_and_retries() -> None:
     assert waits == [5.0, 30.0]
 
 
+def test_rejected_target_retries_then_reports_failure() -> None:
+    """被拒目标走既有重试语义：不新增不可重试分类，退避序列不变（ADR 0017）。"""
+    calls: list[Notification] = []
+    waits: list[float] = []
+    rejected = DeliveryResult(
+        ok=False,
+        error_code="E_NOTIFY",
+        detail="目标地址被拒绝：回环地址",
+        meta={"reason": "target_rejected", "category": "loopback"},
+    )
+
+    def send(message: Notification) -> DeliveryResult:
+        calls.append(message)
+        return rejected
+
+    outcome = deliver_one(
+        ITEM,
+        snapshot=_snapshot(send),
+        wait=waits.append,
+        stop=threading.Event(),
+    )
+    assert not outcome.ok
+    assert outcome.attempts == 3
+    assert "目标地址被拒绝：" in outcome.error
+    assert waits == [5.0, 30.0]
+    assert len(calls) == 3
+
+
 def test_worker_survives_channel_exception_and_keeps_delivering() -> None:
     stop = threading.Event()
     calls: list[Notification] = []

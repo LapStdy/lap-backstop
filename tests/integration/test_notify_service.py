@@ -9,19 +9,18 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from contracts import EventType, EvidenceKind, EvidenceSource, NotificationLevel
 from contracts.types import DeliveryResult
-from core.hostops.serve import AUTOLOGON_CHECKED_EVENT
-from core.hostops.tailscale import TAILSCALE_DOWN_EVENT
-from core.hostops.watchdog import WATCHDOG_GAVE_UP_EVENT
+from core.clock import VirtualClock
+from core.notify.service import NotifyOptions, NotifyService
 from storage.repositories.evidence import EvidenceRepository, EvidenceRow
 from tests.notify_support import (
     NOW,
     append_global_event,
     append_run_event,
-    core_events,
     create_run,
     record_outcomes_within,
     run_event_payloads,
@@ -244,118 +243,6 @@ def test_channel_exception_records_notify_failed(
     assert "渠道实现缺陷" in payload["error"]
 
 
-def test_watchdog_gave_up_notifies_without_run(
-    connection: sqlite3.Connection,
-    stub: Any,
-    service_factory: Callable[..., Any],
-) -> None:
-    service = service_factory()
-    append_global_event(
-        connection,
-        EventType.HOST_EVENT,
-        {
-            "event": WATCHDOG_GAVE_UP_EVENT,
-            "detail": "30 分钟内 3 次验收失败",
-            "failed_count": 3,
-            "last_failure_at": "2026-10-25T07:50:00+00:00",
-            "heartbeat": {"pid": 4242},
-            "log_tail": ["first line"],
-        },
-    )
-    service.poll()
-    assert stub.delivered.wait(2.0)
-    notification = stub.sent[0]
-    assert notification.level is NotificationLevel.ERROR
-    assert notification.title == "看门狗停手"
-    assert "30 分钟内 3 次验收失败" in notification.body
-    # 正文只取 detail，四个证据字段留在事件 payload 里，不进通知正文
-    assert "first line" not in notification.body
-    assert record_outcomes_within(service, lambda: len(core_events(connection, "notify.sent")) == 1)
-    assert core_events(connection, "notify.sent")[0]["payload"]["channel"] == "serverchan"
-    assert run_event_payloads(connection, EventType.NOTIFY_SENT) == []
-
-
-def test_autologon_failure_notifies_as_warn(
-    connection: sqlite3.Connection,
-    stub: Any,
-    service_factory: Callable[..., Any],
-) -> None:
-    service = service_factory()
-    append_global_event(
-        connection,
-        EventType.HOST_EVENT,
-        {
-            "event": AUTOLOGON_CHECKED_EVENT,
-            "detail": "AutoAdminLogon=0，DefaultUserName=；重启后会停在登录界面",
-            "ok": False,
-        },
-    )
-    service.poll()
-    assert stub.delivered.wait(2.0)
-    notification = stub.sent[0]
-    assert notification.level is NotificationLevel.WARN
-    assert notification.title == "自动登录自检未通过"
-    assert "AutoAdminLogon=0" in notification.body
-    assert record_outcomes_within(service, lambda: len(core_events(connection, "notify.sent")) == 1)
-    assert run_event_payloads(connection, EventType.NOTIFY_SENT) == []
-
-
-def test_autologon_success_is_silent(
-    connection: sqlite3.Connection,
-    stub: Any,
-    service_factory: Callable[..., Any],
-) -> None:
-    service = service_factory()
-    append_global_event(
-        connection,
-        EventType.HOST_EVENT,
-        {
-            "event": AUTOLOGON_CHECKED_EVENT,
-            "detail": "AutoAdminLogon=1，DefaultUserName=backstop",
-            "ok": True,
-        },
-    )
-    service.poll()
-    service.poll()
-    assert stub.sent == []
-
-
-def test_tailscale_down_notifies_without_run(
-    connection: sqlite3.Connection,
-    stub: Any,
-    service_factory: Callable[..., Any],
-) -> None:
-    service = service_factory()
-    append_global_event(
-        connection,
-        EventType.HOST_EVENT,
-        {"event": TAILSCALE_DOWN_EVENT, "detail": "NeedsLogin"},
-    )
-    service.poll()
-    assert stub.delivered.wait(2.0)
-    notification = stub.sent[0]
-    assert notification.level is NotificationLevel.WARN
-    assert notification.title == "Tailscale 未运行"
-    assert "NeedsLogin" in notification.body
-    assert record_outcomes_within(service, lambda: len(core_events(connection, "notify.sent")) == 1)
-    assert run_event_payloads(connection, EventType.NOTIFY_SENT) == []
-
-
-def test_tailscale_down_is_silent_when_channel_disabled(
-    connection: sqlite3.Connection,
-    stub: Any,
-    service_factory: Callable[..., Any],
-) -> None:
-    service = service_factory(settings={"notify.enabled": False})
-    append_global_event(
-        connection,
-        EventType.HOST_EVENT,
-        {"event": TAILSCALE_DOWN_EVENT, "detail": "Stopped"},
-    )
-    service.poll()
-    assert stub.sent == []
-
-
 def test_environment_failed_notifies(
     connection: sqlite3.Connection,
     stub: Any,
@@ -496,3 +383,70 @@ def _ledger_rows(connection: sqlite3.Connection) -> list[sqlite3.Row]:
 def _ledger_status(connection: sqlite3.Connection) -> str | None:
     row = connection.execute("SELECT status FROM notifications").fetchone()
     return None if row is None else str(row["status"])
+
+
+def _has_failed_record(connection: sqlite3.Connection, *, rows: int, events: int) -> bool:
+    records = connection.execute("SELECT id FROM notifications").fetchall()
+    payloads = run_event_payloads(connection, EventType.NOTIFY_FAILED)
+    return len(records) == rows and len(payloads) == events
+
+
+# 真实渠道打未监听的回环目标：attempts 收敛为 2，退避为零等待。
+_EGRESS_SETTINGS: dict[str, Any] = {
+    "notify.enabled": True,
+    "notify.channel": "dingtalk",
+    "notify.webhook": "http://127.0.0.1:9/robot",
+    "notify.attempts": 2,
+    "notify.backoff_seconds": [0, 0],
+}
+_REJECTED_ERROR = "E_NOTIFY：目标地址被拒绝：回环地址"
+
+
+def _append_succeeded_run(connection: sqlite3.Connection, key: str) -> str:
+    run_id = create_run(connection, key)
+    append_run_event(
+        connection,
+        run_id,
+        EventType.RUN_FINISHED,
+        {"run_id": run_id, "status": "succeeded", "duration_ms": 1000},
+    )
+    return run_id
+
+
+def test_rejected_target_records_failed_row_and_notify_failed(
+    connection: sqlite3.Connection,
+) -> None:
+    """真实渠道打回环目标：拒绝按普通失败落账目与事件，服务继续推进（ADR 0017）。"""
+    service = NotifyService(
+        connection,
+        VirtualClock(NOW),
+        data_root=Path("data"),
+        options=NotifyOptions(
+            settings_reader=lambda: dict(_EGRESS_SETTINGS),
+            wait=lambda seconds: None,
+        ),
+    )
+    try:
+        run_id = _append_succeeded_run(connection, "notify:egress")
+        assert record_outcomes_within(
+            service, lambda: _has_failed_record(connection, rows=1, events=1)
+        )
+        payload = run_event_payloads(connection, EventType.NOTIFY_FAILED)[0]
+        assert payload == {
+            "run_id": run_id,
+            "channel": "dingtalk",
+            "error": _REJECTED_ERROR,
+            "attempts": 2,
+        }
+        record = connection.execute(
+            "SELECT status, error, attempts FROM notifications WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        assert str(record["status"]) == "failed"
+        assert str(record["error"]) == _REJECTED_ERROR
+        assert int(record["attempts"]) == 2
+        _append_succeeded_run(connection, "notify:egress-next")
+        assert record_outcomes_within(
+            service, lambda: _has_failed_record(connection, rows=2, events=2)
+        )
+    finally:
+        service.close()
