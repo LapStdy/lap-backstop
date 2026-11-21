@@ -1,4 +1,4 @@
-"""doctor 自检：14 项宿主环境检查，只报告不修复（docs/08 排障入口）。
+"""doctor 自检：15 项宿主环境检查，只报告不修复（docs/08 排障入口）。
 
 外部依赖全注入，单元测试不碰真实注册表与 schtasks；退出码 0 全过、1 有 FAIL、2 仅 WARN。
 """
@@ -112,7 +112,10 @@ def exit_code(results: list[CheckResult]) -> int:
 
 
 def collect(deps: DoctorDeps) -> list[CheckResult]:
-    """按编号顺序跑 14 项检查。"""
+    """按编号顺序跑 15 项检查。"""
+    # doctor_listen 依赖本模块的结论类型，模块级互导会成环；收集清单时再取。
+    from core.hostops.doctor_listen import check_api_listen_config
+
     checks = [
         _check_data_writable,
         _check_database_integrity,
@@ -128,6 +131,7 @@ def collect(deps: DoctorDeps) -> list[CheckResult]:
         _check_time_service,
         _check_tailscale_and_power,
         _check_inbound_firewall,
+        check_api_listen_config,
     ]
     return [check(deps) for check in checks]
 
