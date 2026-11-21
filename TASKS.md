@@ -81,8 +81,6 @@
 
 下一批任务卡（卡文已就绪，见 `D:\lap-work\.zcode\inbox\`）：
 
-- [ ] `card115-SC` 调度脏行逐行隔离（P1，脏行会让 serve 崩溃循环）。
-- [ ] `card120-AT` 文件与数据出口面攻击（导出、证据下载、备份与镜像参数面）。
 - [ ] 插件注册落库链路是否立项（D-033）：`plugins` 表生产零写入，配置端点真实部署必 404。
 
 维护项：
@@ -95,4 +93,4 @@
 - [ ] 历史越界数据（`recovery_policy`、插件 config）不迁移不清洗，何时盘点由用户定（118-RB / 117-SV 定夺项）。
 - [ ] `core/hostops/deadman.py` 的 `notify.heartbeat_url` GET 出站未做目标地址校验（原 D-032 同根因，另一条出站面），另卡。
 - [ ] 工作区未提交的 8.3 短名修复（`scripts/check_artifacts.py`、`tests/unit/test_check_artifacts.py`）等用户决定是否提交。
-- [ ] 本夜新发现但未修的项全部记在 `DEBT.md` 的 D-032 至 D-039。
+- [ ] 本夜新发现但未修的项全部记在 `DEBT.md` 的 D-040 至 D-043；三份猎手回执（`HANDOFF-card120-AT.md`、`HANDOFF-card127-AA.md`、`HANDOFF-card128-AT.md`）待逐条处置。
