@@ -31,7 +31,7 @@ from core.jobs.state_machine import is_terminal
 from core.logging import NullLogger
 from core.plugins.registry import PluginRegistry
 from core.resources.service import LeaseService
-from core.scheduler.scan import ScheduleScanner
+from core.scheduler.scan import InvalidRowReporter, ScheduleScanner, schedule_of
 from core.supervisor_disk import DiskWatermark
 from core.supervisor_environments import EnvironmentSupervision, SupervisionIo
 from core.supervisor_executors import ExecutorSupervision, ExecutorSupervisionDeps
@@ -151,7 +151,10 @@ class Supervisor:
         self._last_wall: datetime | None = None
         self._last_mono: float | None = None
         self._runs = JobRunService(connection, self._clock, disk_free=self._disk_free)
-        self._scanner = ScheduleScanner(connection, self._clock, self._runs)
+        self._invalid_rows = InvalidRowReporter(self._log, self._emit_global)
+        self._scanner = ScheduleScanner(
+            connection, self._clock, self._runs, invalid_rows=self._invalid_rows
+        )
         self._schedules = ScheduleRepository(connection)
         self._templates = JobTemplateRepository(connection)
         self._leases = LeaseService(connection, self._clock)
@@ -380,9 +383,13 @@ class Supervisor:
     def _execute(self, run: JobRunRecord) -> None:
         """为运行派一个执行线程：tick 只登记与启动，不等执行（docs/08 停机与阶段边界）。
 
-        保温窗口来自运行所属计划；登记与线程推进在 supervisor_executors。
+        保温窗口来自运行所属计划；调度行读不出时按无调度处置（docs/09）。登记与
+        线程推进在 supervisor_executors。
         """
-        schedule = None if run.schedule_id is None else self._schedules.get(run.schedule_id)
+        if run.schedule_id is None:
+            self._executors.launch(run.id, 0)
+            return
+        schedule = schedule_of(self._schedules, run.schedule_id, self._invalid_rows)
         keep_warm = 0 if schedule is None else schedule.keep_warm_minutes
         self._executors.launch(run.id, keep_warm)
 

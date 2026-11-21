@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from contracts import EnvironmentState, RunState
 from core.clock import VirtualClock
@@ -12,6 +14,7 @@ from core.environments.service import EnvironmentService
 from core.jobs.run_service import JobRunService
 from core.plugins.rpc_host import RpcPluginHost
 from core.resources.service import LeaseService
+from core.scheduler.scan import ROW_INVALID_EVENT
 from core.supervisor import Supervisor
 from storage.repositories.environments import EnvironmentRepository
 from storage.repositories.resources import ResourceRepository, ResourceSpec
@@ -39,6 +42,33 @@ def insert_schedule(connection: sqlite3.Connection, *, keep_warm_minutes: int) -
         "0, NULL, ?, ?)",
         (SCHEDULE_ID, keep_warm_minutes, TEMPLATE_ID, T0.isoformat(), T0.isoformat()),
     )
+
+
+def insert_bad_cron_schedule(connection: sqlite3.Connection) -> None:
+    """插入一条无法还原成调度语义的启用 cron 行：表达式少一个字段。"""
+    connection.execute(
+        "INSERT INTO schedules (id, name, kind, expr, at, timezone, catch_up, window_minutes, "
+        "coalesce, priority, deadline_minutes, preheat_minutes, keep_warm_minutes, "
+        "job_template_id, enabled, next_run_at, created_at, updated_at) "
+        "VALUES (?, '坏行', 'cron', '0 3 * *', NULL, 'UTC', 'run_once', 120, 1, 0, 180, 0, 0, "
+        "?, 1, ?, ?, ?)",
+        (
+            SCHEDULE_ID,
+            TEMPLATE_ID,
+            (T0 + timedelta(hours=1)).isoformat(),
+            T0.isoformat(),
+            T0.isoformat(),
+        ),
+    )
+
+
+def row_invalid_events(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    """events_global 里 scheduler.row_invalid 的载荷行，按写入顺序。"""
+    rows = connection.execute(
+        "SELECT payload FROM events_global WHERE type = 'core.event' ORDER BY seq"
+    ).fetchall()
+    payloads = [json.loads(row[0]) for row in rows]
+    return [payload["payload"] for payload in payloads if payload["event"] == ROW_INVALID_EVENT]
 
 
 def test_expired_lease_moves_run_to_recovering(
@@ -172,3 +202,38 @@ def test_dispatch_uses_rpc_registry(
         tick_and_settle(supervisor)
         assert runs.get(run_id).state is RunState.SUCCEEDED
         assert host.channels["fake"].pid is not None
+
+
+def test_supervisor_tick_emits_global_event_for_invalid_row(
+    supervisor_env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """真 Supervisor：坏调度行不把 tick 打崩，core.event 按边沿记一次。"""
+    connection, clock, _runs, data_root = supervisor_env
+    insert_template(connection)
+    insert_bad_cron_schedule(connection)
+    supervisor_for(connection, clock, data_root).tick()
+    events = row_invalid_events(connection)
+    assert len(events) == 1
+    assert events[0]["schedule_id"] == SCHEDULE_ID
+    assert events[0]["error_type"] == "ScheduleError"
+    assert events[0]["error_code"] == "E_CONFIG"
+    assert events[0]["error"]
+
+
+def test_dispatch_survives_unreadable_schedule_row(
+    supervisor_env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
+) -> None:
+    """待派发运行的调度行读不出：运行照常派发到 succeeded，事件按边沿记一次。"""
+    connection, clock, runs, data_root = supervisor_env
+    insert_template(connection)
+    insert_schedule(connection, keep_warm_minutes=30)
+    connection.execute(
+        "UPDATE schedules SET created_at = 'not-a-time' WHERE id = ?", (SCHEDULE_ID,)
+    )
+    run_id = prepare_run(connection, runs, RunOverrides(schedule_id=SCHEDULE_ID))
+    runs.enqueue(run_id)
+    tick_and_settle(supervisor_for(connection, clock, data_root))
+    assert runs.get(run_id).state is RunState.SUCCEEDED
+    events = row_invalid_events(connection)
+    assert len(events) == 1
+    assert events[0]["schedule_id"] == SCHEDULE_ID
