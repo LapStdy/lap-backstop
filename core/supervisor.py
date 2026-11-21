@@ -45,6 +45,7 @@ from core.supervisor_routing import (
     dispatch_candidates,
     route_dispatch,
 )
+from core.worker.run_progress import RunProgressRegistry
 from storage import open_database
 from storage.defaults import default
 from storage.repositories.events import EventLog
@@ -59,7 +60,7 @@ _JUMP_THRESHOLD_SECONDS = float(default("host", "clock_jump_seconds"))
 
 @dataclass(frozen=True, slots=True)
 class SupervisorOptions:
-    """装配选项：数据根、日志、磁盘探针、停机判定与宽限终止入口；缺省按默认装配。"""
+    """装配选项：数据根、日志、磁盘探针、停机判定、宽限终止入口与推进证据登记。"""
 
     data_root: Path
     log: Logger | None = None
@@ -68,6 +69,8 @@ class SupervisorOptions:
     abort_workers: Callable[[Sequence[str]], None] | None = None
     # 观察间隔的等待动作；生产睡真实时间，测试推进虚拟时钟（core_control 同款）。
     sleep: Callable[[float], None] | None = None
+    # 运行级推进证据的登记容器；测试注入自有实例以便驱动证据时序，缺省自建。
+    progress: object | None = None
 
 
 def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
@@ -93,6 +96,9 @@ def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
     sleep = options.get("sleep")
     if sleep is not None and not callable(sleep):
         raise TypeError("sleep 必须可调用")
+    progress = options.get("progress")
+    if progress is not None and not callable(getattr(progress, "touch", None)):
+        raise TypeError("progress 必须实现 RunProgressRegistry 协议")
     return SupervisorOptions(
         data_root=data_root,
         # Logger 是结构化 Protocol，无运行时判别可用；上面已按 error 方法鸭子校验。
@@ -101,7 +107,15 @@ def _assemble_options(options: Mapping[str, object]) -> SupervisorOptions:
         shutdown=shutdown,
         abort_workers=abort_workers,
         sleep=cast("Callable[[float], None] | None", sleep),
+        progress=progress,
     )
+
+
+def _progress_registry(options: SupervisorOptions) -> RunProgressRegistry:
+    """按装配选项取推进证据容器；未注入时自建，保证续租判据与执行线程共用同一实例。"""
+    if options.progress is None:
+        return RunProgressRegistry()
+    return cast("RunProgressRegistry", options.progress)
 
 
 class Supervisor:
@@ -162,11 +176,13 @@ class Supervisor:
     def _wire_supervision(self, connection: sqlite3.Connection) -> None:
         """装配各看护：磁盘水位、租约、启动恢复、环境、路由留痕与执行线程登记。
 
-        执行线程看护最后装配：它拿数据库路径与停机终止入口，收口宽限终止。
+        推进证据的登记容器在此唯一建立：续租判据读它，执行线程写它。执行线程
+        看护最后装配：它拿数据库路径与停机终止入口，收口宽限终止。
         """
+        progress = _progress_registry(self._options)
         self._disk_watermark = DiskWatermark(self._disk_free, self._log, self._emit_global)
         self._lease_watch = LeaseSupervision(
-            LeaseSupervisionDeps(self._runs, self._leases, self._templates),
+            LeaseSupervisionDeps(self._runs, self._leases, self._templates, progress=progress),
             self._clock,
             log=self._log,
         )
@@ -195,6 +211,7 @@ class Supervisor:
                 database=self._database,
                 options=self._options,
                 emit_global=self._emit_global,
+                progress=progress,
             )
         )
 
@@ -229,7 +246,7 @@ class Supervisor:
 
         停机事件置位后本轮不再推进任何一步：不查磁盘水位、不扫新运行，在途运行由
         执行器在阶段边界收尾（docs/08）。派发只启动执行线程，不等待执行；租约续租
-        在这里按节律推进，不依赖执行线程存活（docs/09）。
+        在这里按节律推进，续租以运行级推进证据为前提（docs/09）。
         磁盘低于 500 MB 时本轮只记事件即中止，serve 循环据此以退出码 5 收场；
         建运行被 2 GB 守卫拒绝时发生点保持待办，磁盘恢复后按补跑策略重算（docs/08）。
         """

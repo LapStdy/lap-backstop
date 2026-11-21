@@ -34,6 +34,7 @@ from core.resources.service import LeaseService
 from core.worker.executor_projection import ConfigProjector
 from core.worker.executor_scope import RunScopeFactory
 from core.worker.executor_settlement import RunSettlement
+from core.worker.run_progress import RunProgressRegistry
 from core.worker.run_scope import CancelFlag, RunScope
 from storage.repositories.events import EventLog
 from storage.repositories.job_runs import JobRunRecord
@@ -58,6 +59,8 @@ class ExecutorOptions:
     shutdown: Callable[[], bool] | None = None
     # 观察间隔的等待动作；生产睡真实时间，测试推进虚拟时钟（core_control 同款）。
     sleep: Callable[[float], None] | None = None
+    # 运行级推进证据的登记容器；测试直接驱动时缺省自建（写进去无人读，等价丢弃）。
+    progress: RunProgressRegistry | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,12 +121,14 @@ class WorkerExecutor:
         log = NullLogger() if options.log is None else options.log
         cancel = CancelFlag() if options.cancel is None else options.cancel
         shutdown = _never_shutdown if options.shutdown is None else options.shutdown
+        progress = options.progress if options.progress is not None else RunProgressRegistry()
         services = ExecutorServices.build(connection, clock, options.data_root, log)
         self._keep_warm_minutes = options.keep_warm_minutes
         self._log = log
         self._cancel: CancelToken = cancel
         self._shutdown: Callable[[], bool] = shutdown
         self._clock = clock
+        self._progress = progress
         self._runs = services.runs
         self._templates = services.templates
         self._environments = services.environments
@@ -149,6 +154,8 @@ class WorkerExecutor:
             IllegalRunTransitionError: 出队窗口内运行被并发迁出队列且不是叫停抢先。
         """
         run = self._runs.get(run_id)
+        # 推进开始即刷新证据：续租判据据此认定推进者活着（docs/09 资源租约）。
+        self._progress.touch(run_id, self._clock.utc_now())
         if run.state is RunState.RECOVERING:
             # 停机不推进：恢复等待不再入队，留给下次启动扫描按持久状态处置。
             if self._settlement.drain_requested():
@@ -211,6 +218,8 @@ class WorkerExecutor:
             result = step(scope)
             if result is not None:
                 return result
+            # 阶段边界是推进证据的天然刷新点：后续判据按最后刷新时刻判活。
+            self._progress.touch(scope.run_id, self._clock.utc_now())
             if self._cancel.is_cancelled():
                 continue
             if self._shutdown():
@@ -283,7 +292,7 @@ class WorkerExecutor:
         scope.run = self._runs.transition(scope.run.id, RunState.EXECUTING)
         self._environments.mark_busy(scope.call)
         phase = self._phases.start(scope.run.id, PhaseName.EXECUTE, attempt=scope.run.attempt)
-        runner = self._settlement.script_runner(scope)
+        runner = self._settlement.script_runner(scope, self._progress)
         handle = runner.launch(scope)
         observation = runner.wait(scope, handle)
         if observation is None:

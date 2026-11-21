@@ -16,6 +16,7 @@ from core.plugins.rpc_host import RpcPluginHost
 from core.resources.service import LeaseService
 from core.scheduler.scan import ROW_INVALID_EVENT
 from core.supervisor import Supervisor
+from core.worker.run_progress import RunProgressRegistry
 from storage.repositories.environments import EnvironmentRepository
 from storage.repositories.resources import ResourceRepository, ResourceSpec
 from tests.scenarios.supervisor_scenario_support import (
@@ -25,6 +26,7 @@ from tests.scenarios.supervisor_scenario_support import (
     TEMPLATE_ID,
     RunOverrides,
     insert_template,
+    make_registry,
     prepare_run,
     supervisor_for,
 )
@@ -110,9 +112,20 @@ def test_cleaning_run_holds_lease_across_renewal_ticks(
     runs.transition(run_id, RunState.PREPARING)
     runs.transition(run_id, RunState.EXECUTING)
     runs.transition(run_id, RunState.CLEANING)
-    supervisor = supervisor_for(connection, clock, data_root)
+    # 清理中的执行线程按节律刷新推进证据：续租判据据此认定它还活着。
+    progress = RunProgressRegistry()
+    progress.touch(run_id, T0)
+    supervisor = Supervisor(
+        connection,
+        clock,
+        make_registry(),
+        data_root=data_root,
+        disk_free=lambda: _STABLE_DISK_FREE,
+        progress=progress,
+    )
     for _ in range(11):
         clock.advance(timedelta(minutes=1))
+        progress.touch(run_id, clock.utc_now())
         tick_and_settle(supervisor)
     assert runs.get(run_id).state is RunState.CLEANING
     assert len(leases.active_for_run(run_id)) == 1

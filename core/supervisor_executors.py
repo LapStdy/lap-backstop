@@ -23,6 +23,7 @@ from core.resources.errors import ResourceBusyError
 from core.supervisor_executor_settlement import ExecutorFailureSettlement, ExecutorSettlementDeps
 from core.supervisor_shutdown import ShutdownAbort
 from core.worker.executor import CancelFlag, ExecutorOptions, WorkerExecutor
+from core.worker.run_progress import RunProgressRegistry
 from storage import open_database
 from storage.repositories.job_templates import JobTemplateRepository
 
@@ -41,6 +42,7 @@ class ExecutorSupervisionDeps:
     database: Path
     options: SupervisorOptions
     emit_global: Callable[[str, Mapping[str, Any]], None]
+    progress: RunProgressRegistry | None = None
 
 
 class ExecutorSupervision:
@@ -53,6 +55,7 @@ class ExecutorSupervision:
         self._clock = deps.clock
         self._database = deps.database
         self._data_root = deps.options.data_root
+        self._progress = deps.progress if deps.progress is not None else RunProgressRegistry()
         self._log: Logger = NullLogger() if deps.options.log is None else deps.options.log
         self._shutdown: Callable[[], bool] = (
             (lambda: False) if deps.options.shutdown is None else deps.options.shutdown
@@ -206,6 +209,8 @@ class ExecutorSupervision:
         """
         connection = open_database(self._database)
         try:
+            # 派发即登记初始证据：刚落地正在初始化的运行不会被续租判据判失活。
+            self._progress.touch(run_id, self._clock.utc_now())
             executor = WorkerExecutor(
                 connection,
                 self._clock,
@@ -217,6 +222,7 @@ class ExecutorSupervision:
                     cancel=cancel,
                     shutdown=self._shutdown,
                     sleep=self._sleep,
+                    progress=self._progress,
                 ),
             )
             try:
@@ -227,6 +233,7 @@ class ExecutorSupervision:
                 self._failure_settlement.settle(connection, run_id, error)
         finally:
             self._drop_cancel(run_id)
+            self._progress.forget(run_id)
             with self._executors_lock:
                 self._executor_threads.pop(run_id, None)
             connection.close()

@@ -24,6 +24,7 @@ from contracts import (
 from core.jobs.errors import RunNotFoundError
 from core.jobs.run_service import SHUTDOWN_REASON
 from core.recovery.policy import RecoveryPolicy
+from core.worker.run_progress import RunProgressRegistry
 from core.worker.run_scope import RunScope
 from core.worker.script_run import ScriptRun
 from storage.repositories.job_runs import JobRunRecord
@@ -93,9 +94,11 @@ class RunSettlement:
             for event in self._events.events_for_run(run_id)
         )
 
-    def script_runner(self, scope: RunScope) -> ScriptRun:
-        """按运行范围组装脚本生命周期对象：它只持有引用，构造无副作用。"""
-        return ScriptRun(scope.script, self._log, self._sleep)
+    def script_runner(
+        self, scope: RunScope, progress: RunProgressRegistry | None = None
+    ) -> ScriptRun:
+        """按运行范围组装脚本生命周期对象：观察循环经登记的容器刷新证据。"""
+        return ScriptRun(scope.script, self._log, self._sleep, progress)
 
     def stop_script(self, scope: RunScope, *, graceful: bool = False) -> None:
         """停止脚本并清空句柄；取消时先 graceful，插件没接受再 force。失败只记 WARN。"""
