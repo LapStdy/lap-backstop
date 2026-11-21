@@ -1,4 +1,8 @@
-"""通知测试端点：真实投递一次、结构化结果、脱敏与配置即时生效（docs/03）。"""
+"""通知测试端点：真实投递一次、结构化结果、脱敏与配置即时生效（docs/03）。
+
+出站目标判定在 tests/unit/test_notify_egress.py 专测；本文件假服务在回环，
+模块级放行缝只放行地址校验，不改变任何断言。
+"""
 
 from __future__ import annotations
 
@@ -16,11 +20,18 @@ from core.api.store import TOKEN_KEY, put_settings
 from core.api.wire import ApiRequest, ApiResponse
 from core.clock import VirtualClock
 from core.logging import JsonLineLogger
+from core.notify import channels as notify_channels
 from storage import migrate, open_database
 from tests.notify_support import ENABLED, NOW, FakeServer
 
 TOKEN = "secret-token"
 TEST_PATH = "/api/v1/notifications/test"
+
+
+@pytest.fixture(autouse=True)
+def allow_loopback_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """假服务在回环：放行出站目标校验，本文件只测端点行为。"""
+    monkeypatch.setattr(notify_channels, "reject_reason", lambda url: None, raising=False)
 
 
 @pytest.fixture
@@ -190,7 +201,7 @@ def test_response_and_logs_hide_credentials(
     token = "SCT-secret-9x"
     webhook = f"{fake_server.base_url}/robot/send?access_token=ding-secret-88"
     write_settings(database, {**ENABLED, "notify.token": token, "notify.url": fake_server.base_url})
-    # 渠道应答原样回显请求里的凭据（误配回显端点/远端排障文案的形态）也要遮掉。
+    # 渠道 4xx 的应答正文（误配回显端点/远端排障文案的形态）不进结果与日志。
     fake_server.status = 403
     fake_server.body = json.dumps({"echo": token}).encode("utf-8")
     serverchan = call(app, "POST", TEST_PATH)
@@ -211,13 +222,14 @@ def test_response_and_logs_hide_credentials(
         assert token not in rendered
         assert "ding-secret-88" not in rendered
         assert webhook not in rendered
+        assert fake_server.base_url not in rendered
+        assert '"echo"' not in rendered
     logs = log_path.read_text(encoding="utf-8")
     assert token not in logs
     assert "ding-secret-88" not in logs
     assert TOKEN not in logs
-    # URL 按 docs/08 口径脱敏为域名加前 6 位；密钥值整段遮蔽。
-    assert f"{fake_server.base_url}/robot" in str(dingtalk.payload)
-    assert "[已脱敏]" in str(serverchan.payload)
+    assert webhook not in logs
+    assert fake_server.base_url not in logs
 
 
 def test_endpoint_delivery_writes_no_notify_events(
