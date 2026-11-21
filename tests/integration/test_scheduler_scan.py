@@ -22,6 +22,7 @@ from storage.repositories.schedules import ScheduleRepository
 T0 = datetime(2026, 10, 23, 0, 0, tzinfo=UTC)
 TEMPLATE_ID = "template-1"
 SCHEDULE_ID = "schedule-1"
+BAD_ROW_ID = "schedule-bad"
 
 Env = tuple[sqlite3.Connection, VirtualClock, JobRunService, ScheduleScanner]
 
@@ -51,14 +52,19 @@ class ScheduleSeed:
     enabled: int = 1
 
 
-def insert_schedule(connection: sqlite3.Connection, seed: ScheduleSeed) -> None:
+def insert_schedule(
+    connection: sqlite3.Connection,
+    seed: ScheduleSeed,
+    *,
+    schedule_id: str = SCHEDULE_ID,
+) -> None:
     connection.execute(
         "INSERT INTO schedules (id, name, kind, expr, at, timezone, catch_up, "
         "window_minutes, coalesce, priority, deadline_minutes, preheat_minutes, "
         "keep_warm_minutes, job_template_id, enabled, next_run_at, created_at, updated_at) "
         "VALUES (?, '每小时', ?, ?, NULL, 'UTC', ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, ?)",
         (
-            SCHEDULE_ID,
+            schedule_id,
             seed.kind,
             seed.expr,
             seed.catch_up,
@@ -97,6 +103,27 @@ def read_next_run(connection: sqlite3.Connection) -> datetime | None:
     assert row is not None
     value = row[0]
     return None if value is None else datetime.fromisoformat(str(value))
+
+
+def row_snapshot(connection: sqlite3.Connection, schedule_id: str) -> tuple[object, ...]:
+    """一行 schedules 的全列快照；断言坏行逐列原样不动。"""
+    row = connection.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+    assert row is not None
+    return tuple(row)
+
+
+def break_field(connection: sqlite3.Connection, schedule_id: str, column: str, value: str) -> None:
+    """把一列改成非法值；枚举列被 CHECK 拦，造数期间临时关掉约束再恢复。"""
+    connection.execute("PRAGMA ignore_check_constraints = ON")
+    connection.execute(f"UPDATE schedules SET {column} = ? WHERE id = ?", (value, schedule_id))
+    connection.execute("PRAGMA ignore_check_constraints = OFF")
+
+
+def run_count(connection: sqlite3.Connection) -> int:
+    """job_runs 行数；断言坏行不建 run。"""
+    row = connection.execute("SELECT count(*) FROM job_runs").fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 def test_bootstrap_computes_first_next_run(
@@ -240,3 +267,59 @@ def test_catch_up_resumes_once_pause_is_cleared(
     created = scanner.tick(T0 + timedelta(hours=4))
     assert len(created) == 1
     assert created[0].scheduled_at == T0 + timedelta(hours=4)
+
+
+def test_invalid_cron_row_is_skipped_and_other_rows_advance(env: Env) -> None:
+    """坏 cron 行只跳过它自己：合法行照常建 run 并推进，坏行逐列原样不动。"""
+    connection, _clock, runs, scanner = env
+    insert_schedule(connection, ScheduleSeed(next_run_at=T0 + timedelta(hours=1)))
+    insert_schedule(
+        connection,
+        ScheduleSeed(next_run_at=T0 + timedelta(hours=1), kind="cron", expr="0 3 * *"),
+        schedule_id=BAD_ROW_ID,
+    )
+    before = row_snapshot(connection, BAD_ROW_ID)
+    created = scanner.tick(T0 + timedelta(hours=1))
+    assert len(created) == 1
+    assert runs.get(created[0].id).state is RunState.QUEUED
+    assert read_next_run(connection) == T0 + timedelta(hours=2)
+    assert row_snapshot(connection, BAD_ROW_ID) == before
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        pytest.param("kind", "hourly", id="kind"),
+        pytest.param("catch_up", "sometimes", id="catch_up"),
+        pytest.param("expr", "abc", id="interval_expr_not_int"),
+        pytest.param("expr", "999999999999999", id="interval_expr_overflow"),
+    ],
+)
+def test_invalid_enum_and_interval_rows_are_skipped(env: Env, column: str, value: str) -> None:
+    """枚举或数值非法的行只跳过它自己：tick 不抛、不建 run。"""
+    connection, _clock, _runs, scanner = env
+    insert_schedule(connection, ScheduleSeed(next_run_at=T0 + timedelta(hours=1)))
+    break_field(connection, SCHEDULE_ID, column, value)
+    assert scanner.tick(T0 + timedelta(hours=1)) == ()
+    assert run_count(connection) == 0
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        pytest.param("created_at", "not-a-time", id="created_at"),
+        pytest.param("next_run_at", "garbage", id="next_run_at"),
+    ],
+)
+def test_unmappable_row_does_not_abort_scan(env: Env, column: str, value: str) -> None:
+    """时间列读不出时刻：解码失败只挡那一行，其余行照常建 run 并推进。"""
+    connection, _clock, _runs, scanner = env
+    insert_schedule(connection, ScheduleSeed(next_run_at=T0 + timedelta(hours=1)))
+    insert_schedule(connection, ScheduleSeed(next_run_at=None), schedule_id=BAD_ROW_ID)
+    break_field(connection, BAD_ROW_ID, column, value)
+    before = row_snapshot(connection, BAD_ROW_ID)
+    created = scanner.tick(T0 + timedelta(hours=1))
+    assert len(created) == 1
+    assert run_count(connection) == 1
+    assert read_next_run(connection) == T0 + timedelta(hours=2)
+    assert row_snapshot(connection, BAD_ROW_ID) == before
