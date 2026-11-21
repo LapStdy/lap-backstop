@@ -14,14 +14,15 @@ from typing import Any
 from uuid import uuid4
 
 from contracts import ContractError, ErrorCode, EvidenceKind
-from core.api import catalog_store
+from core.api import catalog_store, registry_store
 from core.api.catalog_store import TemplateJson
-from core.api.ctx import RequestCtx, body_object
+from core.api.ctx import RequestCtx, body_object, plugins_root
 from core.api.fields import require_bool, require_object, require_text
 from core.api.plugins_api import reject_schema_violation
 from core.api.wire import ApiResponse, check_if_match, content_etag
 from core.recovery.policy import RecoveryPolicy, RecoveryPolicyError
 from storage.db.transaction import transaction
+from storage.repositories.credentials import mask_null, restore_masked
 
 _FIELDS = frozenset(
     {
@@ -41,19 +42,27 @@ _EVIDENCE_KINDS = frozenset(kind.value for kind in EvidenceKind)
 
 
 def list_templates(ctx: RequestCtx) -> ApiResponse:
-    """模板列表，按创建时间排序。"""
-    rows = catalog_store.template_rows(ctx.connection)
+    """模板列表，按创建时间排序；config 的凭据键在应答里置 null。"""
+    rows = [_masked_row(row, ctx) for row in catalog_store.template_rows(ctx.connection)]
     return ApiResponse(status=200, payload={"job_templates": rows})
 
 
 def get_template(ctx: RequestCtx) -> ApiResponse:
-    """模板详情；应答带内容 ETag。"""
+    """模板详情；应答带内容 ETag（按库内原值算），config 凭据键置 null。"""
     row = _require_template_row(ctx)
-    return ApiResponse(status=200, payload={"job_template": row}, etag=content_etag(row))
+    return ApiResponse(
+        status=200,
+        payload={"job_template": _masked_row(row, ctx)},
+        etag=content_etag(row),
+    )
 
 
 def create_template(ctx: RequestCtx) -> ApiResponse:
-    """新建模板；字段缺省取空 payload 与启用态，config 按插件 schema 校验。"""
+    """新建模板；字段缺省取空 payload 与启用态，config 按插件 schema 校验。
+
+    新建没有旧值可还原：config 里显式给出的 null 照常保存，应答里凭据键
+    按 docs/05 密钥行置 null。
+    """
     values = template_values(body_object(ctx), existing=None)
     reject_schema_violation(ctx, values["plugin_id"], values["config"])
     template_id = uuid4().hex
@@ -64,14 +73,27 @@ def create_template(ctx: RequestCtx) -> ApiResponse:
     row = catalog_store.template_row(ctx.connection, template_id)
     if row is None:
         raise ContractError(ErrorCode.INTERNAL, "模板写入后读不到")
-    return ApiResponse(status=201, payload={"job_template": row}, etag=content_etag(row))
+    return ApiResponse(
+        status=201,
+        payload={"job_template": _masked_row(row, ctx)},
+        etag=content_etag(row),
+    )
 
 
 def put_template(ctx: RequestCtx) -> ApiResponse:
-    """整行替换修改；带 If-Match 时校验当前 ETag，合并后的 config 按插件 schema 校验。"""
+    """整行替换修改；带 If-Match 时校验当前 ETag，合并后的 config 按插件 schema 校验。
+
+    GET 应答里凭据键是 null 占位：回写前按库内当前行把占位还原成旧值，
+    显式新值照常覆盖（docs/05 密钥行）。
+    """
     row = _require_template_row(ctx)
     check_if_match(ctx.headers.get("if-match"), content_etag(row))
     values = template_values(body_object(ctx), existing=row)
+    values["config"] = restore_masked(
+        values["config"],
+        row["config"],
+        registry_store.config_schema(ctx.connection, row["plugin_id"], plugins_root(ctx)),
+    )
     reject_schema_violation(ctx, values["plugin_id"], values["config"])
     with transaction(ctx.connection):
         updated = catalog_store.update_template(
@@ -85,7 +107,7 @@ def put_template(ctx: RequestCtx) -> ApiResponse:
     updated_row = _require_template_row(ctx)
     return ApiResponse(
         status=200,
-        payload={"job_template": updated_row},
+        payload={"job_template": _masked_row(updated_row, ctx)},
         etag=content_etag(updated_row),
     )
 
@@ -228,6 +250,16 @@ def _require_template_row(ctx: RequestCtx) -> TemplateJson:
     if row is None:
         raise ContractError(ErrorCode.NOT_FOUND, f"模板不存在：{ctx.params['id']}")
     return row
+
+
+def _masked_row(row: TemplateJson, ctx: RequestCtx) -> TemplateJson:
+    """模板行应答形态：config 按行 plugin_id 的 schema 判定凭据键后置 null。
+
+    ETag 与内部读取仍用库内原值（catalog_store 不投影），只有应答这一层走
+    凭据判定（storage.repositories.credentials）。
+    """
+    schema = registry_store.config_schema(ctx.connection, row["plugin_id"], plugins_root(ctx))
+    return {**row, "config": mask_null(row["config"], schema)}
 
 
 __all__ = [
