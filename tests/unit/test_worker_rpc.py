@@ -75,6 +75,14 @@ def test_line_rejects_non_object() -> None:
         rpc.decode_line("[1, 2, 3]")
 
 
+def test_line_rejects_deeply_nested_json() -> None:
+    """深嵌套协议行折成 WorkerPayloadError（含「嵌套过深」），不泄漏 RecursionError。"""
+    line = '{"kind": "result", "id": 1, "value": ' + "[" * 20000 + "]" * 20000 + "}"
+    with pytest.raises(WorkerPayloadError) as raised:
+        rpc.decode_line(line)
+    assert "嵌套过深" in str(raised.value)
+
+
 def test_context_round_trip() -> None:
     payload = rpc.decode_context(rpc.encode_context(make_context()))
     assert payload.run_id == "run-1"

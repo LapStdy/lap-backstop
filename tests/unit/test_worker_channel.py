@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import tracemalloc
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -276,6 +277,72 @@ def test_bad_json_counts_as_crash(channels: _ChannelFactory) -> None:
     assert channel.pid is None
     assert channel.is_degraded is False
     assert _process_ended(pid) is True
+
+
+def test_oversized_line_fails_with_distinct_reason(channels: _ChannelFactory) -> None:
+    """超上限单行按「协议单行超上限」收尾并计入降级预算，不再误报「调用中退出」。"""
+    log = _RecordingLog()
+    control = _control(channels, "bigline", "bigline")
+    # 32 MiB 行要先整行排干才到行尾：调用超时放宽到传输完成之上，让违规判定先到。
+    channel = channels(
+        "sequence",
+        _ChannelOptions(control=control, max_restarts=2, call_timeout_seconds=5.0, log=log),
+    )
+    channel.start()
+    first_pid = channel.pid
+    assert first_pid is not None
+    with pytest.raises(WorkerCrashError, match="协议单行超上限"):
+        channel.call("environment", "probe", {}, _context(channels.tmp_path))
+    assert channel.pid is None
+    assert _process_ended(first_pid) is True
+    with pytest.raises(WorkerCrashError, match="协议单行超上限"):
+        channel.call("environment", "probe", {}, _context(channels.tmp_path))
+    assert channel.is_degraded is True
+    reason = channel.degradation_reason
+    assert reason is not None
+    assert "协议单行超上限" in reason
+    assert "调用中退出" not in reason
+    violations = [
+        fields
+        for _level, fields in log.entries
+        if fields.get("event") == "worker.protocol_violation"
+    ]
+    assert violations[0]["kind"] == "too_large"
+    assert violations[0]["limit_chars"] == 8 * 1024 * 1024
+    assert violations[0]["drained_chars"] > 8 * 1024 * 1024
+
+
+def test_oversized_line_is_not_buffered_whole(channels: _ChannelFactory) -> None:
+    """超上限行不整行驻留内核内存：32 MiB 单行的登记峰值远小于行本身。"""
+    channel = channels("bigline", _ChannelOptions(call_timeout_seconds=5.0))
+    channel.start()
+    tracemalloc.start()
+    try:
+        with pytest.raises(WorkerCrashError, match="协议单行超上限"):
+            channel.call("environment", "probe", {}, _context(channels.tmp_path))
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 16 * 1024 * 1024, peak
+
+
+def test_deep_json_line_fails_with_distinct_reason(channels: _ChannelFactory) -> None:
+    """深嵌套协议行按「协议行无法解析」收尾，reader 线程不再带未处理异常退出。"""
+    log = _RecordingLog()
+    channel = channels("deepjson", _ChannelOptions(log=log))
+    channel.start()
+    pid = channel.pid
+    assert pid is not None
+    with pytest.raises(WorkerCrashError, match="协议行无法解析"):
+        channel.call("environment", "probe", {}, _context(channels.tmp_path))
+    assert channel.pid is None
+    assert _process_ended(pid) is True
+    violations = [
+        fields
+        for _level, fields in log.entries
+        if fields.get("event") == "worker.protocol_violation"
+    ]
+    assert violations[0]["kind"] == "unparsable"
 
 
 def test_close_ends_worker(channels: _ChannelFactory) -> None:
