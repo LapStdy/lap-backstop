@@ -244,3 +244,29 @@ def test_pre_upgrade_snapshot_is_exempt_from_routine_pruning(
     assert snapshot.path.name.startswith("pre-upgrade-1.2.0-")
     prune_backups(backups_dir)
     assert snapshot.path.exists(), "pre-upgrade 快照被例行备份修剪删除"
+
+
+def test_export_configs_leave_out_rule_matched_keys(
+    database: sqlite3.Connection, clock: VirtualClock, backups_dir: Path
+) -> None:
+    database.executemany(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+        [("plugin.api_key", '"CANARY-126"', UPDATED_AT)],
+    )
+
+    result = export_configs(database, backups_dir, clock=clock)
+
+    settings = json.loads(result.settings_path.read_text(encoding="utf-8"))
+    assert "plugin.api_key" not in settings["values"], "规则命中键不入配置导出"
+    assert "CANARY-126" not in result.settings_path.read_text(encoding="utf-8")
+    assert result.settings_count == 2, "settings_count 与过滤后的条数同步"
+    plugins = json.loads(result.plugins_path.read_text(encoding="utf-8"))
+    assert plugins["plugins"] == [], "plugins.json 结构不变"
+
+    snapshot = create_snapshot(database, backups_dir, clock=clock)
+    restored = sqlite3.connect(f"file:{snapshot.path.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        rows = restored.execute("SELECT key FROM settings WHERE key = 'plugin.api_key'").fetchall()
+    finally:
+        restored.close()
+    assert rows != [], "快照仍是全库原样（F3 现状，D-040 收口）"

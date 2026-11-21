@@ -270,3 +270,92 @@ def test_migration_adds_config_columns_with_defaults(database: Path) -> None:
         connection.close()
     assert row is not None
     assert (row["config"], row["config_revision"]) == ("{}", 0)
+
+
+VAULT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string"},
+        "custom_field": {"type": "string", "writeOnly": True},
+    },
+}
+
+
+def stored_plugin_config(database: Path, plugin_id: str) -> dict[str, Any]:
+    """直查 plugins.config 列：遮蔽只发生在出口，库内必须保留原值。"""
+    connection: sqlite3.Connection = open_database(database)
+    try:
+        row = connection.execute("SELECT config FROM plugins WHERE id = ?", (plugin_id,)).fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    return json.loads(str(row["config"]))
+
+
+def test_config_credentials_are_masked_and_restored(app: ApiApp, database: Path) -> None:
+    # writeOnly 声明键 + 名字命中键一起覆盖：两条判定通道都要在应答里置 null
+    insert_plugin(database, "vault", VAULT_SCHEMA)
+    payload = {"path": "D:/MAA", "custom_field": "REAL-126", "token": "NAMED-126"}
+
+    saved = call(app, "PUT", config_path("vault"), CallOptions(body=payload))
+    assert saved.status == 200
+    assert body_of(saved)["config"]["custom_field"] is None, "writeOnly 声明键不回显"
+    assert body_of(saved)["config"]["token"] is None, "名字规则键不回显"
+    assert body_of(saved)["config"]["path"] == "D:/MAA", "非凭据键原样"
+
+    snapshot = body_of(call(app, "GET", config_path("vault")))
+    roundtrip = call(app, "PUT", config_path("vault"), CallOptions(body=snapshot["config"]))
+    assert roundtrip.status == 200
+
+    stored = stored_plugin_config(database, "vault")
+    assert stored["custom_field"] == "REAL-126", "null 占位不擦库内真值"
+    assert stored["token"] == "NAMED-126"
+
+
+def test_null_placeholder_does_not_erase_secret(app: ApiApp, database: Path) -> None:
+    insert_plugin(database, "vault", VAULT_SCHEMA)
+    call(
+        app,
+        "PUT",
+        config_path("vault"),
+        CallOptions(body={"path": "D:/MAA", "custom_field": "REAL-126"}),
+    )
+
+    response = call(
+        app,
+        "PUT",
+        config_path("vault"),
+        CallOptions(body={"path": "D:/V2", "custom_field": None}),
+    )
+    assert response.status == 200
+    assert body_of(response)["config"]["custom_field"] is None
+
+    assert stored_plugin_config(database, "vault")["custom_field"] == "REAL-126", "null 占位不落库"
+
+    # 变更账只记真实改动的键：null 标记不产生「改值」行，修订号照常递增
+    assert revisions(database)[-1] == (
+        "vault",
+        2,
+        "applied",
+        {"added": {}, "removed": {}, "changed": {"path": {"from": "D:/MAA", "to": "D:/V2"}}},
+    )
+
+
+def test_explicit_new_secret_overwrites(app: ApiApp, database: Path) -> None:
+    insert_plugin(database, "vault", VAULT_SCHEMA)
+    call(
+        app,
+        "PUT",
+        config_path("vault"),
+        CallOptions(body={"path": "D:/MAA", "custom_field": "REAL-126"}),
+    )
+
+    overwrite = call(
+        app,
+        "PUT",
+        config_path("vault"),
+        CallOptions(body={"path": "D:/MAA", "custom_field": "NEW-126"}),
+    )
+    assert overwrite.status == 200
+    assert body_of(overwrite)["config"]["custom_field"] is None
+    assert stored_plugin_config(database, "vault")["custom_field"] == "NEW-126", "显式新值可覆盖"

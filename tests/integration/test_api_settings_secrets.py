@@ -35,6 +35,8 @@ CHANNEL_KEYS: dict[str, Any] = {"notify.enabled": True, "notify.channel": "dingt
 SETTINGS_PATH = "/api/v1/settings"
 NEW_TOKEN = "token-1a2b3c"
 NEW_WEBHOOK = "https://oapi.dingtalk.com/robot/send?access_token=new-secret"
+CANARY = "CANARY-126"
+NEW_SECRET = "NEW-126"
 
 
 @pytest.fixture
@@ -160,3 +162,48 @@ def test_internal_settings_readers_see_raw_values(app: ApiApp, database: Path) -
     for key, value in SECRET_VALUES.items():
         if key != "notify.webhook":
             assert raw[key] == value, f"内部读取路径必须拿到 {key} 的真实值"
+
+
+def seed_rule_matched_key(database: Path) -> None:
+    """写入五键清单之外的凭据样键：判定必须由键名规则接住，不能只认五键。"""
+    connection = open_database(database)
+    try:
+        put_settings(connection, {"plugin.api_key": CANARY}, at=NOW)
+    finally:
+        connection.close()
+
+
+def test_get_settings_masks_rule_matched_extra_key(app: ApiApp, database: Path) -> None:
+    seed_rule_matched_key(database)
+
+    payload = settings_of(call(app, "GET", SETTINGS_PATH))
+    text = json.dumps(call(app, "GET", SETTINGS_PATH).payload, ensure_ascii=False, sort_keys=True)
+
+    assert payload["plugin.api_key"] is None, "规则命中键只回键名、值为 null"
+    assert CANARY not in text, "应答正文任何位置都不得出现其值"
+    assert payload[PLAIN_KEY] == PLAIN_VALUE, "非凭据键原样"
+    for key in SECRET_VALUES:
+        assert payload[key] is None, "既有五键行为不变"
+
+
+def test_put_roundtrip_preserves_rule_matched_extra_key(app: ApiApp, database: Path) -> None:
+    seed_rule_matched_key(database)
+    snapshot = settings_of(call(app, "GET", SETTINGS_PATH))
+
+    response = write_settings(app, snapshot)
+    assert response.status == 200
+
+    connection = open_database(database)
+    try:
+        raw = all_settings(connection)
+    finally:
+        connection.close()
+    assert raw["plugin.api_key"] == CANARY, "GET 应答的 null 占位回写不落库"
+
+    assert write_settings(app, {"plugin.api_key": NEW_SECRET}).status == 200
+    connection = open_database(database)
+    try:
+        raw = all_settings(connection)
+    finally:
+        connection.close()
+    assert raw["plugin.api_key"] == NEW_SECRET, "显式给字符串可覆盖"

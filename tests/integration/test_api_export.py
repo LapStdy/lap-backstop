@@ -25,6 +25,8 @@ TOKEN = "secret-token"
 NOTIFY_TOKEN = "SCT-secret-9x"
 NOTIFY_URL = "https://ntfy.sh/topic-secret"
 HEARTBEAT_URL = "https://hc-ping.com/secret-uuid"
+CANARY = "CANARY-126"
+CANARY_NESTED = "K2-126"
 EXPORT_PATH = "/api/v1/export"
 FILENAME_PATTERN = r"lap-backstop-export-\d{8}-\d{6}\.zip"
 ENTRY_NAMES = frozenset(
@@ -252,3 +254,50 @@ def test_export_database_failure_maps_to_500(app: ApiApp, database: Path) -> Non
     assert response.status == 500
     assert error_of(response)["code"] == "E_STORAGE"
     assert "数据库" in error_of(response)["message"]
+
+
+def test_export_strips_template_config_credentials(app: ApiApp, database: Path) -> None:
+    connection = open_database(database)
+    try:
+        connection.execute(
+            "INSERT INTO job_templates (id, name, plugin_id, environment_id, config, "
+            "config_schema_version, verification_policy, recovery_policy, enabled, "
+            "created_at, updated_at) VALUES (?, '凭据模板', 'maa', 'env-1', ?, '1', "
+            "'{}', '{}', 1, ?, ?)",
+            (
+                "template-secret",
+                json.dumps({"token": CANARY, "stage": "1-7", "nested": {"api_key": CANARY_NESTED}}),
+                NOW.isoformat(),
+                NOW.isoformat(),
+            ),
+        )
+    finally:
+        connection.close()
+
+    entries = entries_of(call(app, "GET", EXPORT_PATH))
+    rows = entries["job-templates.json"]["job_templates"]
+    row = next(item for item in rows if item["id"] == "template-secret")
+
+    assert "token" not in row["config"], "凭据键整键剔除"
+    assert "api_key" not in row["config"]["nested"]
+    assert row["config"]["stage"] == "1-7", "非凭据键仍在"
+    response = call(app, "GET", EXPORT_PATH)
+    assert response.binary is not None
+    assert CANARY.encode("utf-8") not in response.binary.data
+    assert CANARY_NESTED.encode("utf-8") not in response.binary.data
+
+
+def test_export_hides_rule_matched_setting_keys(app: ApiApp, database: Path) -> None:
+    connection = open_database(database)
+    try:
+        put_settings(connection, {"plugin.api_key": CANARY}, at=NOW)
+    finally:
+        connection.close()
+
+    entries = entries_of(call(app, "GET", EXPORT_PATH))
+
+    assert "plugin.api_key" not in entries["settings.json"]["values"], "规则命中键不入包"
+    assert entries["settings.json"]["values"]["api.host"] == '"127.0.0.1"'
+    response = call(app, "GET", EXPORT_PATH)
+    assert response.binary is not None
+    assert CANARY.encode("utf-8") not in response.binary.data
