@@ -11,6 +11,7 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from contracts import Clock, EventType, EvidenceKind, EvidenceSource
+from core.text_limits import EVIDENCE_SUMMARY_MAX_CHARS, check_length
 from storage.db.transaction import transaction
 from storage.repositories.events import EventLog
 from storage.repositories.evidence import EvidenceRepository, EvidenceRow
@@ -54,9 +55,11 @@ class EvidenceService:
         """登记一份证据，返回内核分配的 id。
 
         Raises:
+            TextTooLong: summary 超过人读文本上限；不落库。
             ValueError: 路径逃出证据根目录。
             FileNotFoundError: 证据文件不存在。
         """
+        check_length("evidence.summary", draft.summary, EVIDENCE_SUMMARY_MAX_CHARS)
         absolute = self._resolve(draft.path)
         relative = absolute.relative_to(self._root)
         digest = _file_digest(absolute)

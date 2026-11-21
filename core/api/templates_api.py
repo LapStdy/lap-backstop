@@ -21,6 +21,7 @@ from core.api.fields import require_bool, require_object, require_text
 from core.api.plugins_api import reject_schema_violation
 from core.api.wire import ApiResponse, check_if_match, content_etag
 from core.recovery.policy import RecoveryPolicy, RecoveryPolicyError
+from core.text_limits import NAME_MAX_CHARS
 from storage.db.transaction import transaction
 from storage.repositories.credentials import mask_null, restore_masked
 
@@ -159,8 +160,9 @@ def _default_values() -> dict[str, Any]:
 
 
 def _normalize(merged: dict[str, Any]) -> None:
-    for key in ("name", "plugin_id", "environment_id", "config_schema_version"):
+    for key in ("plugin_id", "environment_id", "config_schema_version"):
         merged[key] = require_text(merged, key)
+    merged["name"] = require_text(merged, "name", max_chars=NAME_MAX_CHARS)
     for key in ("config", "recovery_policy"):
         merged[key] = dict(require_object(merged, key))
     merged["enabled"] = require_bool(merged, "enabled")
