@@ -28,6 +28,7 @@ from storage.repositories.job_templates import JobTemplateRow
 from storage.repositories.resources import ResourceSpec
 
 if TYPE_CHECKING:
+    from contracts import AdvisorGateway
     from core.plugins.registry import PluginRegistry
     from core.worker.executor import ExecutorServices
 
@@ -35,6 +36,8 @@ _DEFAULT_DEADLINE = timedelta(minutes=int(default("worker", "deadline_minutes"))
 
 Emit = Callable[[str, Mapping[str, Any]], None]
 RecordEvidence = Callable[[str, Path, str], str]
+# 按运行注入 Advisor 网关的工厂；返回 None 表示 advisor 缺席（docs/05 RunContext）。
+AdvisorFactory = Callable[["JobRunRecord"], "AdvisorGateway | None"]
 
 
 class RunScopeFactory:
@@ -46,6 +49,7 @@ class RunScopeFactory:
         registry: PluginRegistry,
         data_root: Path,
         cancel: CancelToken,
+        advisor_factory: AdvisorFactory | None = None,
     ) -> None:
         self._resources = services.resources
         self._environments = services.environments
@@ -56,6 +60,7 @@ class RunScopeFactory:
         self._registry = registry
         self._data_root = data_root
         self._cancel = cancel
+        self._advisor_factory = advisor_factory
 
     def begin(self, run: JobRunRecord, template: JobTemplateRow) -> RunScope:
         """组装一次执行用的插件、环境引用与运行上下文。"""
@@ -96,6 +101,7 @@ class RunScopeFactory:
         evidence_dir.mkdir(parents=True, exist_ok=True)
         now = self._clock.utc_now()
         deadline = run.deadline_at if run.deadline_at is not None else now + _DEFAULT_DEADLINE
+        advisor = None if self._advisor_factory is None else self._advisor_factory(run)
         return RunContext(
             run_id=run.id,
             attempt=run.attempt,
@@ -113,6 +119,7 @@ class RunScopeFactory:
             emit=self._emitter(run.id),
             record_evidence=self._evidence_recorder(run.id, evidence_dir),
             verification_policy=dict(template.verification_policy),
+            advisor=advisor,
         )
 
     def _emitter(self, run_id: str) -> Emit:

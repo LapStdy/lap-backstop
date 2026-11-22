@@ -170,6 +170,7 @@ class EnvironmentSupervision:
         """无运行归属的内核动作（保温关闭、启动探测）给插件的最小上下文；不接受证据。"""
         run_id = f"{purpose}:{row.id}"
         return RunContext(
+            # 无运行归属的动作没有 Advisor 决策点：advisor 恒缺席（docs/05 RunContext）。
             run_id=run_id,
             attempt=0,
             template_id="",

@@ -180,6 +180,7 @@ class ExecutorFailureSettlement:
         purpose = f"executor_cleanup:{row.id}"
         now = self._clock.utc_now()
         return RunContext(
+            # 无运行归属的清理没有 Advisor 决策点：advisor 恒缺席（docs/05 RunContext）。
             run_id=purpose,
             attempt=0,
             template_id="",

@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import importlib
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from contracts import (
+    Advisor,
     CancelToken,
     Clock,
     Logger,
@@ -20,6 +22,12 @@ from contracts import (
     RunState,
     Verdict,
     VerdictStatus,
+)
+from core.advisor.config import AdvisorConfig
+from core.advisor.gateway import (
+    AdvisorFactoryDeps,
+    AdvisorServiceLike,
+    build_advisor_factory,
 )
 from core.environments.service import EnvironmentService
 from core.events.evidence import EvidenceService
@@ -108,6 +116,17 @@ def _never_shutdown() -> bool:
     return False
 
 
+def _advisor_service(
+    connection: sqlite3.Connection,
+    clock: Clock,
+    config: AdvisorConfig,
+    advisor: Advisor,
+) -> AdvisorServiceLike:
+    """构造 A3 的 AdvisorService；服务实现未进基点前按卡面签名动态导入。"""
+    service_cls = importlib.import_module("core.advisor.service").AdvisorService
+    return service_cls(connection, clock, config, advisor, notify=None)
+
+
 class WorkerExecutor:
     """一次 JobRun 的四阶段执行。"""
 
@@ -137,7 +156,32 @@ class WorkerExecutor:
         self._verdicts = services.verdicts
         self._settlement = RunSettlement(services, cancel, shutdown, options.sleep)
         self._projector = ConfigProjector(registry, services, self._settlement)
-        self._scopes = RunScopeFactory(services, registry, options.data_root, cancel)
+        self._scopes = self._build_scopes(services, registry, options, connection)
+
+    def _build_scopes(
+        self,
+        services: ExecutorServices,
+        registry: PluginRegistry,
+        options: ExecutorOptions,
+        connection: sqlite3.Connection,
+    ) -> RunScopeFactory:
+        """装配运行范围工厂：advisor 按 settings 快照的三条件判定注入。"""
+        factory = build_advisor_factory(
+            AdvisorFactoryDeps(
+                connection=connection,
+                clock=self._clock,
+                registry=registry,
+                templates=services.templates,
+                evidence=services.evidence,
+                events=services.events,
+                data_root=options.data_root,
+                log=self._log,
+                service_provider=_advisor_service,
+            )
+        )
+        return RunScopeFactory(
+            services, registry, options.data_root, self._cancel, advisor_factory=factory
+        )
 
     def execute(self, run_id: str) -> JobRunRecord:
         """推进一步：恢复等待、准备、执行、验证、清理，直到终态或等待时机。
