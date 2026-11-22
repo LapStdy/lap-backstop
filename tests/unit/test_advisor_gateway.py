@@ -5,14 +5,22 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from contracts import AdvisorRequest, AdvisorResponse, AdvisorStatus, EventType, RunContext
+from contracts import (
+    AdvisorRequest,
+    AdvisorResponse,
+    AdvisorStatus,
+    CancelToken,
+    EventType,
+    Logger,
+    RunContext,
+)
 from core.advisor.config import resolve_config
 from core.advisor.evidence import AssembledEvidence, PromptText
 from core.advisor.gateway import (
@@ -32,8 +40,37 @@ from storage.repositories.events import EventLog
 from storage.repositories.job_runs import NewRun
 
 NOW = datetime(2026, 11, 23, 8, 0, tzinfo=UTC)
-# RunContext 替身：守卫与代理只转发它，不读字段。
-CALLER_CTX = cast("RunContext", SimpleNamespace())
+
+
+class _StubGateway:
+    """内核网关替身：仅用于占住 ctx.advisor，断言守卫会把它摘掉。"""
+
+    def advise(self, request: AdvisorRequest) -> AdvisorResponse:
+        return ok_response()
+
+
+def _caller_ctx() -> RunContext:
+    """调用方上下文：advisor 已注入，模拟经网关进入服务的真实形态。"""
+    return RunContext(
+        run_id="run-1",
+        attempt=1,
+        template_id="template-1",
+        plugin_id="caller",
+        environment_id="env-1",
+        config={},
+        work_dir=Path("D:/data/work/run-1"),
+        evidence_dir=Path("D:/data/evidence/run-1"),
+        deadline_at=NOW + timedelta(minutes=30),
+        cancel=cast("CancelToken", SimpleNamespace(is_cancelled=lambda: False)),
+        clock=VirtualClock(NOW),
+        secrets={},
+        log=cast("Logger", _RecordingLog()),
+        emit=lambda event, payload: None,
+        record_evidence=lambda kind, path, summary: "ev-1",
+        advisor=_StubGateway(),
+    )
+
+
 RUN_ID = "run-1"
 TEMPLATE_ID = "template-1"
 ENABLED_SETTINGS: dict[str, Any] = {
@@ -128,21 +165,23 @@ class _StubService:
     ) -> AdvisorResponse:
         self.calls.append((request, run_id, cache_key))
         if self.delegate is not None:
-            self.delegate.advise(object(), request)
+            self.delegate.advise(_caller_ctx(), request)
         if self.error is not None:
             raise self.error
         return self.response
 
 
 class _ScriptedPlugin:
-    """插件替身：按脚本应答或抛错，记录调用次数。"""
+    """插件替身：按脚本应答或抛错，记录调用次数与收到的上下文。"""
 
     def __init__(self, script: list[Any]) -> None:
         self.script = list(script)
         self.calls = 0
+        self.contexts: list[RunContext] = []
 
-    def advise(self, ctx: object, request: AdvisorRequest) -> AdvisorResponse:
+    def advise(self, ctx: RunContext, request: AdvisorRequest) -> AdvisorResponse:
         self.calls += 1
+        self.contexts.append(ctx)
         item = self.script.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -265,17 +304,26 @@ def test_timeout_and_5xx_retried_once_others_not() -> None:
         guard = RetryGuardAdvisor(plugin)
         if unavailable:
             with pytest.raises(AdvisorUnavailableError):
-                guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
+                guard.advise(_caller_ctx(), AdvisorRequest(kind="probe"))
         else:
-            guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
+            guard.advise(_caller_ctx(), AdvisorRequest(kind="probe"))
         assert plugin.calls == expected_calls, name
+
+
+def test_guard_strips_advisor_from_plugin_context() -> None:
+    """进插件前摘掉 advisor 网关：禁止同一插件经网关递归回调自身。"""
+    plugin = _ScriptedPlugin([ok_response()])
+    guard = RetryGuardAdvisor(plugin)
+    guard.advise(_caller_ctx(), AdvisorRequest(kind="probe", call_id="c-6"))
+    assert plugin.contexts[0].advisor is None
+    assert plugin.contexts[0].run_id == "run-1"
 
 
 def test_non_network_exception_not_retried() -> None:
     plugin = _ScriptedPlugin([ValueError("插件内部错")])
     guard = RetryGuardAdvisor(plugin)
     with pytest.raises(ValueError):
-        guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
+        guard.advise(_caller_ctx(), AdvisorRequest(kind="probe"))
     assert plugin.calls == 1
 
 
@@ -355,7 +403,7 @@ class _RecordingChannel:
 def test_timeout_override_reaches_channel() -> None:
     recorder = _RecordingChannel()
     response = AdvisorProxy(cast("WorkerChannel", recorder)).advise(
-        CALLER_CTX, AdvisorRequest(kind="probe", deadline_ms=20000)
+        _caller_ctx(), AdvisorRequest(kind="probe", deadline_ms=20000)
     )
     assert recorder.timeout_seconds == 20.0
     assert response.status is AdvisorStatus.OK

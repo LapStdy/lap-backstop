@@ -77,10 +77,13 @@ class RetryGuardAdvisor:
 
     def advise(self, ctx: RunContext, request: AdvisorRequest) -> AdvisorResponse:
         """contracts.Advisor：重试耗尽抛 AdvisorUnavailableError，其余形态原样返回。"""
+        # 下发给插件上下文一律摘掉 advisor 网关：同一插件既当调用方又当 Advisor
+        # 会经网关递归回调自身（docs/05 Advisor 网关）。
+        plugin_ctx = replace(ctx, advisor=None)
         for attempt in range(_MAX_ATTEMPTS):
             exhausted = attempt == _MAX_ATTEMPTS - 1
             try:
-                response = self._plugin.advise(ctx, request)
+                response = self._plugin.advise(plugin_ctx, request)
             except _RETRYABLE_ERRORS as error:
                 if exhausted:
                     raise AdvisorUnavailableError(
