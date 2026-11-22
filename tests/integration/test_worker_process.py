@@ -159,7 +159,7 @@ def test_ready_lists_declared_capabilities(worker: WorkerProcess) -> None:
     assert worker.ready["kind"] == rpc.READY
     assert worker.ready["protocol"] == rpc.PROTOCOL_VERSION
     assert worker.ready["plugin_id"] == "fake"
-    assert set(worker.ready["capabilities"]) == {"environment", "script", "verifier"}
+    assert set(worker.ready["capabilities"]) == {"environment", "script", "verifier", "advisor"}
 
 
 def test_environment_probe_runs_in_worker(worker: WorkerProcess) -> None:
@@ -296,7 +296,7 @@ def test_cli_worker_subcommand_serves_protocol(tmp_path: Path) -> None:
         ready = rpc.decode_line(process.stdout.readline())
         assert ready["kind"] == rpc.READY
         assert ready["plugin_id"] == "fake"
-        assert set(ready["capabilities"]) == {"environment", "script", "verifier"}
+        assert set(ready["capabilities"]) == {"environment", "script", "verifier", "advisor"}
         process.stdin.write(json.dumps({"kind": rpc.SHUTDOWN}) + "\n")
         process.stdin.flush()
         assert process.wait(timeout=10) == 0
