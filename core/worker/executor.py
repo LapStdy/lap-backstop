@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import sqlite3
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from contracts import (
@@ -40,7 +40,7 @@ from core.plugins.errors import PluginError, WorkerCancelledError, WorkerTimeout
 from core.plugins.registry import PluginRegistry
 from core.resources.service import LeaseService
 from core.worker.executor_projection import ConfigProjector
-from core.worker.executor_scope import RunScopeFactory
+from core.worker.executor_scope import AdvisorFactory, RunScopeFactory
 from core.worker.executor_settlement import RunSettlement
 from core.worker.run_progress import RunProgressRegistry
 from core.worker.run_scope import CancelFlag, RunScope
@@ -86,6 +86,8 @@ class ExecutorServices:
     events: EventLog
     clock: Clock
     log: Logger
+    # 按运行注入 Advisor 网关的工厂；缺省 None 即 advisor 缺席（docs/05 RunContext）。
+    advisor_factory: AdvisorFactory | None = None
 
     @classmethod
     def build(
@@ -156,17 +158,20 @@ class WorkerExecutor:
         self._verdicts = services.verdicts
         self._settlement = RunSettlement(services, cancel, shutdown, options.sleep)
         self._projector = ConfigProjector(registry, services, self._settlement)
-        self._scopes = self._build_scopes(services, registry, options, connection)
+        factory = self._advisor_factory(services, registry, options, connection)
+        self._scopes = RunScopeFactory(
+            replace(services, advisor_factory=factory), registry, options.data_root, cancel
+        )
 
-    def _build_scopes(
+    def _advisor_factory(
         self,
         services: ExecutorServices,
         registry: PluginRegistry,
         options: ExecutorOptions,
         connection: sqlite3.Connection,
-    ) -> RunScopeFactory:
-        """装配运行范围工厂：advisor 按 settings 快照的三条件判定注入。"""
-        factory = build_advisor_factory(
+    ) -> AdvisorFactory | None:
+        """按 settings 快照装配 advisor 工厂；未启用时 None 即上下文 advisor 缺席。"""
+        return build_advisor_factory(
             AdvisorFactoryDeps(
                 connection=connection,
                 clock=self._clock,
@@ -178,9 +183,6 @@ class WorkerExecutor:
                 log=self._log,
                 service_provider=_advisor_service,
             )
-        )
-        return RunScopeFactory(
-            services, registry, options.data_root, self._cancel, advisor_factory=factory
         )
 
     def execute(self, run_id: str) -> JobRunRecord:

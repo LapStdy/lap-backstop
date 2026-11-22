@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -81,7 +81,9 @@ class AssembledEvidence:
 class ScreenshotEncoder(Protocol):
     """截图编码器：源图字节转 WebP 字节；失败返回 None，不抛异常。"""
 
-    def encode(self, source: bytes) -> bytes | None: ...
+    def encode(self, source: bytes) -> bytes | None:
+        """把一份源图压成 WebP；无法解码或编码失败返回 None。"""
+        ...
 
 
 class EvidenceAssemblerLike(Protocol):
@@ -93,7 +95,9 @@ class EvidenceAssemblerLike(Protocol):
         call_id: str,
         base_context: Mapping[str, Any],
         prompt: PromptText,
-    ) -> AssembledEvidence: ...
+    ) -> AssembledEvidence:
+        """组装一次请求的证据与 context 覆盖，产物路径相对运行证据目录。"""
+        ...
 
 
 class Cv2ScreenshotEncoder:
@@ -188,10 +192,19 @@ class EvidenceAssembler:
         shots = self._encoded_shots(run_id)
         tail = self._log_tail(run_id)
         context = self._context(run_id, base_context, tail, prompt)
-        kept_shots, kept_tail = self._fit(run_id, shots, tail, context, prompt)
+        fixed_bytes = _fixed_bytes(context, prompt)
+        kept_shots, kept_tail = _fit(shots, tail, fixed_bytes, self._on_trim(run_id))
         paths = self._persist(run_id, call_id, kept_shots, kept_tail)
         cache_key = kept_shots[0].source_sha if kept_shots else ""
         return AssembledEvidence(paths=paths, context=context, cache_key=cache_key)
+
+    def _on_trim(self, run_id: str) -> Callable[[str, str], None]:
+        """预算降级每步的 WARN 出口；stage 形态见 _drop_one。"""
+
+        def on_trim(stage: str, name: str) -> None:
+            self._warn(run_id, "advisor.evidence_trimmed", {"stage": stage, "name": name})
+
+        return on_trim
 
     def _encoded_shots(self, run_id: str) -> list[_Shot]:
         """全屏与最近帧两张候选，编码失败丢弃；同哈希只留全屏。"""
@@ -268,37 +281,6 @@ class EvidenceAssembler:
         summaries = [f"{event.type}: {_scalar_fields(event.payload)}" for event in events]
         return [redact_text(summary)[:EVENT_SUMMARY_MAX_CHARS] for summary in summaries]
 
-    def _fit(
-        self,
-        run_id: str,
-        shots: list[_Shot],
-        tail: list[str],
-        context: Mapping[str, Any],
-        prompt: PromptText,
-    ) -> tuple[list[_Shot], list[str]]:
-        """降到预算内：丢最近帧 → 丢全屏 → 逐行裁日志尾；无可降级项超限也照常组装。"""
-        prompt_bytes = len(prompt.text.encode("utf-8"))
-        payload_bytes = len(json.dumps(dict(context), ensure_ascii=False).encode("utf-8"))
-        kept_shots = list(shots)
-        kept_tail = list(tail)
-        while _total_bytes(kept_shots, kept_tail, payload_bytes, prompt_bytes) > INPUT_BUDGET_BYTES:
-            if not self._drop_one(run_id, kept_shots, kept_tail):
-                return kept_shots, kept_tail
-        return kept_shots, kept_tail
-
-    def _drop_one(self, run_id: str, shots: list[_Shot], tail: list[str]) -> bool:
-        """按固定顺序丢一项并记 WARN；已无可丢项返回 False。"""
-        if shots:
-            dropped = shots.pop()
-            stage = "recent_frame" if dropped.name == "frame.webp" else "full_screen"
-            self._warn(run_id, "advisor.evidence_trimmed", {"stage": stage, "name": dropped.name})
-            return True
-        if tail:
-            tail.pop(0)
-            self._warn(run_id, "advisor.evidence_trimmed", {"stage": "log_tail"})
-            return True
-        return False
-
     def _persist(
         self,
         run_id: str,
@@ -337,6 +319,48 @@ class EvidenceAssembler:
         return [row for row in self._services.evidence.for_run(run_id) if row.kind is kind]
 
 
+def _fixed_bytes(context: Mapping[str, Any], prompt: PromptText) -> int:
+    """随请求但不随降级变化的字节：context 序列化 + prompt（docs/04 口径，prompt 双计偏保守）。"""
+    payload = len(json.dumps(dict(context), ensure_ascii=False).encode("utf-8"))
+    return payload + len(prompt.text.encode("utf-8"))
+
+
+def _fit(
+    shots: list[_Shot],
+    tail: list[str],
+    fixed_bytes: int,
+    on_trim: Callable[[str, str], None],
+) -> tuple[list[_Shot], list[str]]:
+    """降到预算内：丢最近帧 → 丢全屏 → 逐行裁日志尾；无可降级项超限也照常组装。"""
+    kept_shots = list(shots)
+    kept_tail = list(tail)
+    while _total_bytes(kept_shots, kept_tail, fixed_bytes) > INPUT_BUDGET_BYTES:
+        if not _drop_one(kept_shots, kept_tail, on_trim):
+            return kept_shots, kept_tail
+    return kept_shots, kept_tail
+
+
+def _drop_one(shots: list[_Shot], tail: list[str], on_trim: Callable[[str, str], None]) -> bool:
+    """按固定顺序丢一项并经 on_trim 记 WARN；已无可丢项返回 False。"""
+    if shots:
+        dropped = shots.pop()
+        stage = "recent_frame" if dropped.name == "frame.webp" else "full_screen"
+        on_trim(stage, dropped.name)
+        return True
+    if tail:
+        tail.pop(0)
+        on_trim("log_tail", "")
+        return True
+    return False
+
+
+def _total_bytes(shots: list[_Shot], tail: list[str], fixed_bytes: int) -> int:
+    """随请求的总输入：证据文件字节 + 固定字节（context 序列化与 prompt）。"""
+    evidence = sum(len(shot.data) for shot in shots)
+    evidence += len("\n".join(tail).encode("utf-8"))
+    return evidence + fixed_bytes
+
+
 def _scalar_fields(payload: Mapping[str, object]) -> str:
     """载荷标量拼成 k=v；嵌套对象下钻一层，再深的与长文本不进摘要。"""
     parts: list[str] = []
@@ -350,13 +374,6 @@ def _scalar_fields(payload: Mapping[str, object]) -> str:
         elif isinstance(value, str | int | float | bool):
             parts.append(f"{key}={value}")
     return " ".join(parts)
-
-
-def _total_bytes(shots: list[_Shot], tail: list[str], payload_bytes: int, prompt_bytes: int) -> int:
-    """随请求的总输入：证据文件字节 + context 序列化字节 + prompt 字节（docs/04）。"""
-    evidence = sum(len(shot.data) for shot in shots)
-    evidence += len("\n".join(tail).encode("utf-8"))
-    return evidence + payload_bytes + prompt_bytes
 
 
 __all__ = [

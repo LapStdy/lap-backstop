@@ -60,7 +60,9 @@ class AdvisorServiceLike(Protocol):
         *,
         run_id: str | None = None,
         cache_key: str | None = None,
-    ) -> AdvisorResponse: ...
+    ) -> AdvisorResponse:
+        """执行一次建议调用：预算、缓存、校验、审计与事件都由实现收口。"""
+        ...
 
 
 ServiceProvider = Callable[[sqlite3.Connection, Clock, AdvisorConfig, Advisor], AdvisorServiceLike]
@@ -216,6 +218,7 @@ def build_advisor_factory(deps: AdvisorFactoryDeps) -> AdvisorFactory:
     log = deps.log
 
     def factory(run: JobRunRecord) -> AdvisorGateway | None:
+        """按运行绑定 run_id 与来源插件，产出当次运行可用的网关。"""
         template = deps.templates.get(run.template_id)
         assembler = EvidenceAssembler(
             AssemblerServices(

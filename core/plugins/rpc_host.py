@@ -118,8 +118,8 @@ class AdvisorProxy:
 
     def advise(self, ctx: RunContext, request: AdvisorRequest) -> AdvisorResponse:
         args = {"request": rpc_types.encode_advisor_request(request)}
-        value = self._channel.call(
-            "advisor", "advise", args, ctx, timeout_seconds=request.deadline_ms / 1000
+        value = self._channel.call_with_timeout(
+            ("advisor", "advise"), args, ctx, request.deadline_ms / 1000
         )
         return rpc_types.decode_advisor_response(value)
 

@@ -49,7 +49,6 @@ class RunScopeFactory:
         registry: PluginRegistry,
         data_root: Path,
         cancel: CancelToken,
-        advisor_factory: AdvisorFactory | None = None,
     ) -> None:
         self._resources = services.resources
         self._environments = services.environments
@@ -60,7 +59,8 @@ class RunScopeFactory:
         self._registry = registry
         self._data_root = data_root
         self._cancel = cancel
-        self._advisor_factory = advisor_factory
+        # advisor 工厂随 services 送达；缺省（无该属性）等价缺席，不触碰新依赖。
+        self._advisor_factory: AdvisorFactory | None = getattr(services, "advisor_factory", None)
 
     def begin(self, run: JobRunRecord, template: JobTemplateRow) -> RunScope:
         """组装一次执行用的插件、环境引用与运行上下文。"""

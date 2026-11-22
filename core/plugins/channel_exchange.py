@@ -47,23 +47,28 @@ class ChannelExchange:
         method: str,
         args: Mapping[str, Any],
         ctx: RunContext,
-        *,
-        timeout_seconds: float | None = None,
     ) -> object:
-        """执行一次能力调用，返回 worker 的原始结果值；失败形态见 ``WorkerChannel.call``。
+        """执行一次能力调用，返回 worker 的原始结果值；失败形态见 ``WorkerChannel.call``。"""
+        return self.call_with_timeout((capability, method), args, ctx, None)
 
-        timeout_seconds 是本次调用的超时覆盖：与通道上限取较小者，只能缩短不能放长。
-        """
+    def call_with_timeout(
+        self,
+        capability_method: tuple[str, str],
+        args: Mapping[str, Any],
+        ctx: RunContext,
+        timeout_seconds: float | None,
+    ) -> object:
+        """带单次超时覆盖的调用：与通道上限取较小者，只能缩短不能放长。"""
         if timeout_seconds is not None and timeout_seconds <= 0:
             raise ValueError(f"timeout_seconds 必须大于 0，收到 {timeout_seconds}")
         call_id = self._next_call_id()
-        ticket = PendingCall(call_id, capability, method)
+        ticket = PendingCall(call_id, capability_method[0], capability_method[1])
         self._session.send(
             {
                 "kind": rpc.CALL,
                 "id": call_id,
-                "capability": capability,
-                "method": method,
+                "capability": capability_method[0],
+                "method": capability_method[1],
                 "args": dict(args),
                 "context": rpc.encode_context(ctx),
             }

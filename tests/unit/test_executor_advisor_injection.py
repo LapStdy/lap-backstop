@@ -7,6 +7,7 @@ advisor 恒为 None。
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -188,46 +189,51 @@ def _plugin_registry(
 
 def make_scope(tmp_path: Path, factory: Any, db_name: str = "scope.db") -> RunScope:
     connection, run, template = make_environment(tmp_path, db_name)
+    services = make_services(tmp_path, connection)
+    services.advisor_factory = factory
     scope_factory = RunScopeFactory(
-        cast("Any", make_services(tmp_path, connection)),
-        cast("Any", _plugin_registry()),
-        tmp_path,
-        CancelFlag(),
-        advisor_factory=factory,
+        cast("Any", services), cast("Any", _plugin_registry()), tmp_path, CancelFlag()
     )
     return scope_factory.begin(run, template)
 
 
+@dataclass(frozen=True, slots=True)
+class _FactoryOptions:
+    """make_factory 的可选项；缺省即注册表带 advisor、替身服务与日志。"""
+
+    registry: PluginRegistry | None = None
+    provider: _StubProvider | None = None
+    log: _RecordingLog | None = None
+    db_name: str = "factory.db"
+
+
+_DEFAULT_OPTIONS = _FactoryOptions()
+
+
 def make_factory(
-    tmp_path: Path,
-    settings: Mapping[str, Any],
-    *,
-    registry: PluginRegistry | None = None,
-    provider: _StubProvider | None = None,
-    log: _RecordingLog | None = None,
-    db_name: str = "factory.db",
+    tmp_path: Path, settings: Mapping[str, Any], options: _FactoryOptions = _DEFAULT_OPTIONS
 ) -> Any:
     """按 settings 装配网关工厂；依赖与执行器装配同构，服务用替身。"""
-    connection, _, _ = make_environment(tmp_path, db_name)
+    connection, _, _ = make_environment(tmp_path, options.db_name)
     if settings:
         put_settings(connection, dict(settings), at=NOW)
     deps = AdvisorFactoryDeps(
         connection=connection,
         clock=VirtualClock(NOW),
-        registry=registry if registry is not None else _plugin_registry(),
+        registry=options.registry if options.registry is not None else _plugin_registry(),
         templates=JobTemplateRepository(connection),
         evidence=EvidenceService(connection, tmp_path / "evidence", VirtualClock(NOW)),
         events=EventLog(connection),
         data_root=tmp_path,
-        log=log if log is not None else _RecordingLog(),
-        service_provider=provider if provider is not None else _StubProvider(),
+        log=options.log if options.log is not None else _RecordingLog(),
+        service_provider=options.provider if options.provider is not None else _StubProvider(),
     )
     return build_advisor_factory(deps)
 
 
 def test_enabled_run_context_gets_gateway(tmp_path: Path) -> None:
     provider = _StubProvider()
-    factory = make_factory(tmp_path, ENABLED, provider=provider)
+    factory = make_factory(tmp_path, ENABLED, _FactoryOptions(provider=provider))
     scope = make_scope(tmp_path, factory)
     assert scope.context.advisor is not None
     response = scope.context.advisor.advise(AdvisorRequest(kind="screen_triage"))
@@ -246,15 +252,14 @@ def test_disabled_unconfigured_and_no_plugin_inject_none(tmp_path: Path) -> None
     disabled = {key: value for key, value in ENABLED.items() if key != "advisor.enabled"}
     disabled["advisor.enabled"] = False
     factories = {
-        "disabled": make_factory(tmp_path, disabled, db_name="disabled.db"),
+        "disabled": make_factory(tmp_path, disabled, _FactoryOptions(db_name="disabled.db")),
         "unconfigured": make_factory(
-            tmp_path, {"advisor.enabled": True}, db_name="unconfigured.db"
+            tmp_path, {"advisor.enabled": True}, _FactoryOptions(db_name="unconfigured.db")
         ),
         "no_plugin": make_factory(
             tmp_path,
             ENABLED,
-            registry=_plugin_registry(advisor=False),
-            db_name="no-plugin.db",
+            _FactoryOptions(registry=_plugin_registry(advisor=False), db_name="no-plugin.db"),
         ),
     }
     for index, (name, factory) in enumerate(factories.items()):
@@ -264,7 +269,7 @@ def test_disabled_unconfigured_and_no_plugin_inject_none(tmp_path: Path) -> None
 
 
 def _default_scope(tmp_path: Path) -> RunScope:
-    """缺省装配（不传 advisor_factory）的上下文：advisor 保持 None。"""
+    """缺省装配（services 无 advisor 工厂）的上下文：advisor 保持 None。"""
     connection, run, template = make_environment(tmp_path, "default.db")
     scope_factory = RunScopeFactory(
         cast("Any", make_services(tmp_path, connection)),
@@ -286,9 +291,11 @@ def test_multiple_advisor_plugins_take_lexicographic_first_with_warn(tmp_path: P
     factory = make_factory(
         tmp_path,
         ENABLED,
-        registry=_plugin_registry(plugin_ids=("b-probe", "a-probe")),
-        log=log,
-        db_name="multi-factory.db",
+        _FactoryOptions(
+            registry=_plugin_registry(plugin_ids=("b-probe", "a-probe")),
+            log=log,
+            db_name="multi-factory.db",
+        ),
     )
     scope = make_scope(tmp_path, factory, db_name="multi.db")
     assert scope.context.advisor is not None

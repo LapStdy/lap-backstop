@@ -341,14 +341,12 @@ class _RecordingChannel:
     def __init__(self) -> None:
         self.timeout_seconds: float | None = None
 
-    def call(
+    def call_with_timeout(
         self,
-        capability: str,
-        method: str,
+        capability_method: tuple[str, str],
         args: Mapping[str, Any],
         ctx: object,
-        *,
-        timeout_seconds: float | None = None,
+        timeout_seconds: float | None,
     ) -> dict[str, Any]:
         self.timeout_seconds = timeout_seconds
         return rpc_types.encode_advisor_response(ok_response())
