@@ -220,6 +220,10 @@ def test_suggest_requires_bearer_token(app: ApiApp, database: Path) -> None:
         {"kind": "screen_triage", "budget": None},
         {"kind": "screen_triage", "evidence": None},
         {"kind": "screen_triage", "job_run_id": None},
+        {"kind": "screen_triage", "schema_version": 2},
+        {"kind": "screen_triage", "schema_version": "1"},
+        {"kind": "screen_triage", "schema_version": True},
+        {"kind": "screen_triage", "schema_version": None},
     ],
     ids=[
         "non-object-body",
@@ -241,6 +245,10 @@ def test_suggest_requires_bearer_token(app: ApiApp, database: Path) -> None:
         "budget-null",
         "evidence-null",
         "job-run-id-null",
+        "schema-version-not-one",
+        "schema-version-not-int",
+        "schema-version-bool",
+        "schema-version-null",
     ],
 )
 def test_bad_bodies_return_400_not_500(app: ApiApp, database: Path, payload: object) -> None:
@@ -289,6 +297,7 @@ def test_enabled_suggest_returns_suggestion(database: Path) -> None:
         "plugin_id": "maa",
         "call_id": "call-abc",
         "deadline_ms": 5000,
+        "schema_version": 1,
     }
     response = suggest(app, payload)
     assert response.status == 200

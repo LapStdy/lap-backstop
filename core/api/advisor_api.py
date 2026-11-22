@@ -40,12 +40,15 @@ _ALLOWED_FIELDS: Final[frozenset[str]] = frozenset(
         "plugin_id",
         "call_id",
         "deadline_ms",
+        "schema_version",
     }
 )
 # 与 docs/04 输入契约一致：缺省 20 秒，取值 1–120000。
 DEADLINE_DEFAULT_MS: Final[int] = 20_000
 DEADLINE_MIN_MS: Final[int] = 1
 DEADLINE_MAX_MS: Final[int] = 120_000
+# 契约版本单一值（docs/04）：入口只收 1，其余显式值拒绝。
+SCHEMA_VERSION: Final[int] = 1
 _DRIVE_PREFIX: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z]:")
 
 
@@ -99,7 +102,24 @@ def _parse_request(body: dict[str, Any]) -> AdvisorRequest:
         job_run_id=_string_field(body, "job_run_id"),
         plugin_id=_string_field(body, "plugin_id"),
         deadline_ms=_deadline_ms(body),
+        schema_version=_schema_version(body),
     )
+
+
+def _schema_version(body: dict[str, Any]) -> int:
+    """契约版本；键缺省视为 1，显式给出非整数或 ≠1 按 E_BAD_REQUEST 拒绝。
+
+    Raises:
+        ContractError: 版本不符，错误码 E_BAD_REQUEST；消息点名 schema_version，不回显值。
+    """
+    if "schema_version" not in body:
+        return SCHEMA_VERSION
+    value = body["schema_version"]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise _bad_request("schema_version 必须是整数")
+    if value != SCHEMA_VERSION:
+        raise _bad_request(f"schema_version 只支持 {SCHEMA_VERSION}")
+    return value
 
 
 def _object_field(body: dict[str, Any], name: str) -> dict[str, Any]:
