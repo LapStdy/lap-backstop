@@ -1,7 +1,8 @@
-"""fake 插件：确定性的环境、脚本与验证器，供内核测试使用。
+"""fake 插件：确定性的环境、脚本、验证器与建议，供内核测试使用。
 
 七种形态由配置的 ``scenario`` 选择：instant、slow、never-ready、fail、hang、partial、crash。
-不读写真实系统、不 sleep；耗时与超时由调用方注入的虚拟时钟驱动。
+advisor 能力按 ``advisor_scenario`` 返回 ok、abstain、error、over_budget 四种响应形态。
+不读写真实系统、不联网、不 sleep；耗时与超时由调用方注入的虚拟时钟驱动。
 """
 
 from __future__ import annotations
@@ -13,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from contracts import (
+    Advisor,
+    AdvisorRequest,
+    AdvisorResponse,
+    AdvisorStatus,
     CheckResult,
     CheckStatus,
     EnvironmentProbe,
@@ -41,6 +46,12 @@ SCENARIOS = frozenset({"instant", "slow", "never-ready", "fail", "hang", "partia
 DEFAULT_SCENARIO = "instant"
 DEFAULT_SLOW_PROBES = 3
 DEFAULT_POLICY_ID = "fake-policy"
+ADVISOR_SCENARIOS = frozenset({"ok", "abstain", "error", "over_budget"})
+DEFAULT_ADVISOR_SCENARIO = "ok"
+DEFAULT_ADVISOR_CONFIDENCE = 0.9
+ADVISOR_MODEL = "fake-advisor"
+ADVISOR_PROMPT_VERSION = "fake/advisor-1"
+ADVISOR_OVER_BUDGET_COST_CNY = 9.99
 
 _MANIFEST_PATH = Path(__file__).with_name("plugin.json")
 
@@ -195,6 +206,49 @@ class FakeVerifier:
         )
 
 
+class FakeAdvisor:
+    """按 advisor_scenario 返回四种响应形态；非 screen_triage 一律弃权。
+
+    能力契约名 ``Advisor``（docs/05），依赖 ``api_version=1``。只读请求与插件配置，
+    不联网、不起线程、不写文件、不 sleep；调用失败用 ``status=error`` 表达，不抛异常。
+    """
+
+    def advise(self, ctx: RunContext, request: AdvisorRequest) -> AdvisorResponse:
+        """按场景生成建议响应；``call_id`` 与请求一致，调用方据此核对。"""
+        if request.kind != "screen_triage":
+            return _abstain_response(request.call_id)
+        scenario = _advisor_scenario(ctx.config)
+        if scenario == "abstain":
+            return _abstain_response(request.call_id)
+        if scenario == "error":
+            return AdvisorResponse(
+                status=AdvisorStatus.ERROR,
+                confidence=0.0,
+                result={"reason": "fake advisor error 形态：模拟建议调用失败"},
+                call_id=request.call_id,
+                model=ADVISOR_MODEL,
+                prompt_version=ADVISOR_PROMPT_VERSION,
+            )
+        confidence = _advisor_confidence(ctx.config)
+        if scenario == "over_budget":
+            return AdvisorResponse(
+                status=AdvisorStatus.OK,
+                confidence=confidence,
+                usage={"cost_cny": ADVISOR_OVER_BUDGET_COST_CNY},
+                call_id=request.call_id,
+                model=ADVISOR_MODEL,
+                prompt_version=ADVISOR_PROMPT_VERSION,
+            )
+        return AdvisorResponse(
+            status=AdvisorStatus.OK,
+            confidence=confidence,
+            result=_screen_triage_result(),
+            call_id=request.call_id,
+            model=ADVISOR_MODEL,
+            prompt_version=ADVISOR_PROMPT_VERSION,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class FakePlugin:
     """插件入口对象：manifest 与按能力分组的实现。"""
@@ -203,6 +257,7 @@ class FakePlugin:
     environment: EnvironmentProvider
     script: ScriptAdapter
     verifier: Verifier
+    advisor: Advisor
 
 
 def load_manifest(path: Path = _MANIFEST_PATH) -> Manifest:
@@ -253,9 +308,49 @@ def _policy_id(config: Mapping[str, Any]) -> str:
     return value if isinstance(value, str) and value else DEFAULT_POLICY_ID
 
 
+def _advisor_scenario(config: Mapping[str, Any]) -> str:
+    value = config.get("advisor_scenario", DEFAULT_ADVISOR_SCENARIO)
+    scenario = value if isinstance(value, str) else DEFAULT_ADVISOR_SCENARIO
+    if scenario not in ADVISOR_SCENARIOS:
+        raise ValueError(f"未知 advisor 形态：{scenario!r}")
+    return scenario
+
+
+def _advisor_confidence(config: Mapping[str, Any]) -> float:
+    """越界或非数字按默认值处理；fake 不因配置脏值中断使用。"""
+    value = config.get("advisor_confidence", DEFAULT_ADVISOR_CONFIDENCE)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULT_ADVISOR_CONFIDENCE
+    if 0.0 <= value <= 1.0:
+        return float(value)
+    return DEFAULT_ADVISOR_CONFIDENCE
+
+
+def _abstain_response(call_id: str) -> AdvisorResponse:
+    """建议缺席：置信 0.0、空结果，调用方按规则路径继续。"""
+    return AdvisorResponse(
+        status=AdvisorStatus.ABSTAIN,
+        confidence=0.0,
+        call_id=call_id,
+        model=ADVISOR_MODEL,
+        prompt_version=ADVISOR_PROMPT_VERSION,
+    )
+
+
+def _screen_triage_result() -> dict[str, Any]:
+    """docs/04 screen_triage 的合法形状；每次调用新建，不共享可变载荷。"""
+    return {
+        "observation": "活动公告弹窗，右下角有确认按钮",
+        "diagnosis": "固定弹窗挡路",
+        "action": {"type": "click", "target": [1000, 640], "why": "关闭公告"},
+        "fallback": "wait",
+    }
+
+
 PLUGIN = FakePlugin(
     manifest=load_manifest(),
     environment=FakeEnvironmentProvider(),
     script=FakeScriptAdapter(),
     verifier=FakeVerifier(),
+    advisor=FakeAdvisor(),
 )

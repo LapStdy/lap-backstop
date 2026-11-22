@@ -27,6 +27,19 @@
       "type": "string",
       "title": "验证策略 id",
       "default": "fake-policy"
+    },
+    "advisor_scenario": {
+      "type": "string",
+      "title": "advisor 响应形态",
+      "enum": ["ok", "abstain", "error", "over_budget"],
+      "default": "ok"
+    },
+    "advisor_confidence": {
+      "type": "number",
+      "title": "ok 形态的建议置信度",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.9
     }
   }
 }
