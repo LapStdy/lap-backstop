@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 import plugins.maa.vision.mumu_frames as mumu_frames
-from plugins.maa.capabilities.environment import _build_frames
+from plugins.maa.capabilities.environment import build_frames
 from plugins.maa.vision.frames import AdbFrameSource, FrameOrigin
 from plugins.maa.vision.mumu_frames import MumuFrameSource, NemuIpc, NemuIpcOptions, RgbaFrame
 
@@ -183,10 +183,10 @@ def test_each_capture_connects_and_disconnects(tmp_path: Path) -> None:
 def test_build_frames_picks_channel_by_config() -> None:
     """缺省与非法写法都走原生通道；显式 `adb` 才走截帧命令。"""
     sink = _EventSink()
-    assert isinstance(_build_frames({}, sink), MumuFrameSource)
-    assert isinstance(_build_frames({"frame_source": "mumu"}, sink), MumuFrameSource)
-    assert isinstance(_build_frames({"frame_source": "坏值"}, sink), MumuFrameSource)
-    assert isinstance(_build_frames({"frame_source": "adb"}, sink), AdbFrameSource)
+    assert isinstance(build_frames({}, sink), MumuFrameSource)
+    assert isinstance(build_frames({"frame_source": "mumu"}, sink), MumuFrameSource)
+    assert isinstance(build_frames({"frame_source": "坏值"}, sink), MumuFrameSource)
+    assert isinstance(build_frames({"frame_source": "adb"}, sink), AdbFrameSource)
 
 
 def test_capture_keeps_image_shape_consistent_with_size() -> None:
