@@ -33,6 +33,7 @@ from plugins.maa.capabilities.script import DEFAULT_MAA_DIR, MaaScript
 from plugins.maa.capabilities.verifier import DEFAULT_POLICY_ID, EVIDENCE_NOTE_NAME, MaaVerifier
 from plugins.maa.mumu_instance import MumuInstance
 from plugins.maa.plugin import PLUGIN, load_manifest
+from plugins.maa.vision.frames import Frame
 from plugins.maa.windows_host import ScreenSize
 from tests.config_store_support import (
     FakeConfigStore,
@@ -402,6 +403,13 @@ def test_verifier_returns_unknown_with_evidence_stably(tmp_path: Path) -> None:
     assert (tmp_path / EVIDENCE_NOTE_NAME).is_file()
 
 
+class _NoFrames:
+    """截帧即失败的假帧源：画面口径不可判定的契约场景，不碰真机。"""
+
+    def capture(self) -> Frame | None:
+        return None
+
+
 def test_verification_policy_params_reach_verifier_and_drive_dispatch(tmp_path: Path) -> None:
     """docs/05 契约测试表 verifier 行：模板 params 经 ctx 原样送达，验证器据此分派并回填策略 id。"""
     template_policy = {
@@ -411,10 +419,9 @@ def test_verification_policy_params_reach_verifier_and_drive_dispatch(tmp_path: 
         "params": {"mode": "screen"},
     }
     ctx = make_context(evidence_dir=tmp_path, verification_policy=template_policy)
-    assert ctx.verification_policy == template_policy
-    verdict = MaaVerifier().verify(ctx)
+    verdict = MaaVerifier(frames=_NoFrames()).verify(ctx)
     assert verdict.status is VerdictStatus.UNKNOWN
-    assert "画面证据未接入" in verdict.reason
+    assert "截帧失败" in verdict.reason
     assert [check.name for check in verdict.checks] == ["maa-screen"]
     assert verdict.policy_id == template_policy["id"]
 

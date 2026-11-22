@@ -259,12 +259,12 @@ class MaaEnvironment:
 
     def _gate(self, config: Mapping[str, Any], emit: FrameEventSink) -> PageGate:
         """主界面门控按需装配：测试注入帧源，生产按本次运行构造帧端口。"""
-        frames = self._frames if self._frames is not None else _build_frames(config, emit)
+        frames = self._frames if self._frames is not None else build_frames(config, emit)
         return PageGate(frames=frames, wait=self._wait)
 
     def _login(self, config: Mapping[str, Any], ctx: RunContext) -> tuple[str, str] | None:
         """跑登录流程状态机：到家返回 None，否则给出错误码与说明。"""
-        frames = self._frames if self._frames is not None else _build_frames(config, ctx.emit)
+        frames = self._frames if self._frames is not None else build_frames(config, ctx.emit)
         ports = LoginPorts(
             frames=frames,
             judge=LoginVision(),
@@ -281,7 +281,7 @@ class MaaEnvironment:
         self, config: Mapping[str, Any], actions: EmulatorHost, emit: FrameEventSink
     ) -> tuple[str, str] | None:
         """登录后导航到主界面：到家返回 None，否则给出错误码与停手说明。"""
-        frames = self._frames if self._frames is not None else _build_frames(config, emit)
+        frames = self._frames if self._frames is not None else build_frames(config, emit)
         ports = NavigationPorts(
             frames=frames,
             judge=HomeJudgeAdapter(HomeJudge(), LoginVision()),
@@ -394,7 +394,7 @@ def _build_clicker(config: Mapping[str, Any]) -> AdbClicker:
     )
 
 
-def _build_frames(config: Mapping[str, Any], emit: FrameEventSink) -> FrameSource:
+def build_frames(config: Mapping[str, Any], emit: FrameEventSink) -> FrameSource:
     """按 ``frame_source`` 拼帧端口：mumu（默认）走原生渲染通道，adb 走截帧命令。
 
     原生通道把 ``emit`` 作为超时事件写入口注入构造项：真机取帧超时的事件落当次运行。

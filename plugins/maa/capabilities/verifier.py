@@ -3,9 +3,11 @@
 档位优先取模板策略 ``verification_policy.params.mode``：存在且合法时以模板为准
 （作业开始时冻结、回放同源）；缺失或取值非法时按缺失处理，回退插件配置
 ``verify_mode``；两者都缺失时 ``script``。``script``（默认）按脚本证据判定；
-``screen`` 只看画面证据——画面判定未接入，恒记 ``unknown``；``dual`` 先按 script
-档得出脚本结论，再与画面证据合成，失败优先，画面证据缺失时完成压成 ``unknown``
-并补一条画面检查项。模板策略带 ``id`` 时回填结论的 ``policy_id``。
+``screen`` 只看画面证据——截一帧交主界面判定器，判成交接档（主界面）记
+``completed``，非主界面、截帧失败、分辨率不符或缺判定依赖都记 ``unknown`` 并
+留证据；``dual`` 先按 script 档得出脚本结论，失败优先不变，脚本完成时再截帧
+判定，画面判成主界面才保持 ``completed``，否则压成 ``unknown`` 并补画面检查项。
+模板策略带 ``id`` 时回填结论的 ``policy_id``。
 
 script 档判定：脚本启动时把本次运行的日志起点写进工作目录的会话标记，验证阶段按
 标记取 ``gui.log`` 的本次运行段，逐行识别信号后给结论。失败优先于完成——MAA 在单
@@ -26,7 +28,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,12 @@ from contracts import (
     RunContext,
     Verdict,
     VerdictStatus,
+)
+from plugins.maa.capabilities.verify_screen import (
+    CONFIRMED_CONFIDENCE,
+    frames_for,
+    merge_with_screen,
+    screen_verdict,
 )
 from plugins.maa.logparse import (
     ASST_LOG_NAME,
@@ -54,6 +62,7 @@ from plugins.maa.logparse import (
     read_new_lines,
 )
 from plugins.maa.session import SessionMarker, read_marker
+from plugins.maa.vision.frames import FrameSource
 
 DEFAULT_POLICY_ID = "maa-policy"
 EVIDENCE_LOG_NAME = "maa-run-guilog.log"
@@ -67,19 +76,14 @@ MODE_SCREEN = "screen"
 MODE_DUAL = "dual"
 VERIFY_MODES = frozenset({MODE_SCRIPT, MODE_SCREEN, MODE_DUAL})
 VERIFY_MODE_INVALID_EVENT = "maa.verify_mode.invalid"
-SCREEN_UNAVAILABLE_REASON = "画面证据未接入：screen 档不读脚本日志，记 unknown 交人工核对"
-SCREEN_MISSING_DETAIL = "画面证据缺失：画面口径未接入，不判完成"
-SCREEN_MISSING_SUFFIX = "；" + SCREEN_MISSING_DETAIL
 
 _POLICY_ID_KEY = "id"
 _POLICY_PARAMS_KEY = "params"
 _POLICY_MODE_KEY = "mode"
 
 _CHECK_NAME = "maa-script-log"
-_SCREEN_CHECK_NAME = "maa-screen"
 _TASK_SET_CHECK_NAME = "maa-task-set"
 _FAILED_KINDS = frozenset({KIND_TASK_ERROR, KIND_RUN_FAILED, KIND_RUN_DISCONNECTED})
-_EVIDENCE_CONFIDENCE = 0.9
 # EvidenceKind 没有 json 取值（contracts 只认 screenshot/log/probe/exit/artifact），
 # 结构化判定明细沿用 page_gate 的 probe。
 _SANITY_EVIDENCE_KIND = "probe"
@@ -98,14 +102,20 @@ class _EvidenceFile:
 class MaaVerifier:
     """verifier 能力：按模板策略与插件配置定的档位给出 completed / failed / unknown。"""
 
+    def __init__(self, frames: FrameSource | None = None) -> None:
+        """帧源注入供测试用；不注入时 screen/dual 档按本次运行的插件配置装配。"""
+        self._frames = frames
+
     def verify(self, ctx: RunContext) -> Verdict:
         """按档位判定；没有可判定证据时记 unknown 并留说明证据。"""
         mode = _resolve_verify_mode(ctx)
         if mode == MODE_SCREEN:
-            return _unknown(ctx, SCREEN_UNAVAILABLE_REASON, check_name=_SCREEN_CHECK_NAME)
+            return screen_verdict(
+                ctx, frames_for(ctx, self._frames), _policy_id(ctx.verification_policy)
+            )
         verdict = _script_verdict(ctx)
-        if mode == MODE_DUAL:
-            return _merge_screen_evidence(verdict)
+        if mode == MODE_DUAL and verdict.status is VerdictStatus.COMPLETED:
+            return merge_with_screen(ctx, verdict, frames_for(ctx, self._frames))
         return verdict
 
 
@@ -155,25 +165,6 @@ def _script_verdict(ctx: RunContext) -> Verdict:
     return _judge(ctx, lines, marker, gui_log)
 
 
-def _merge_screen_evidence(verdict: Verdict) -> Verdict:
-    """dual 档合成：画面证据缺失时脚本完成压成 unknown 并补画面检查项；失败与未知原样保留。"""
-    if verdict.status is not VerdictStatus.COMPLETED:
-        return verdict
-    screen_check = CheckResult(
-        name=_SCREEN_CHECK_NAME,
-        status=CheckStatus.UNKNOWN,
-        detail=SCREEN_MISSING_DETAIL,
-        at=verdict.created_at,
-    )
-    return replace(
-        verdict,
-        status=VerdictStatus.UNKNOWN,
-        confidence=0.0,
-        reason=verdict.reason + SCREEN_MISSING_SUFFIX,
-        checks=(*verdict.checks, screen_check),
-    )
-
-
 def _gui_log_path(ctx: RunContext) -> Path | None:
     """日志路径由插件配置推出：MAA 目录下的 debug/gui.log。"""
     maa_dir = ctx.config.get("maa_dir")
@@ -218,7 +209,7 @@ def _judge(
     return Verdict(
         status=status,
         policy_id=_policy_id(ctx.verification_policy),
-        confidence=0.0 if status is VerdictStatus.UNKNOWN else _EVIDENCE_CONFIDENCE,
+        confidence=0.0 if status is VerdictStatus.UNKNOWN else CONFIRMED_CONFIDENCE,
         reason=reason,
         checks=(script_check, task_check),
         evidence_ids=evidence_ids,

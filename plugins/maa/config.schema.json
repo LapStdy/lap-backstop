@@ -178,7 +178,7 @@
     "verify_mode": {
       "type": "string",
       "title": "验证档位",
-      "description": "判定口径：script 只按脚本日志；screen 只看画面证据，画面判定未接入时记 unknown；dual 双证据合成，画面证据缺失时不判完成",
+      "description": "判定口径：script 只按脚本日志；screen 截帧判定主界面，非主界面或截不了帧记 unknown；dual 双证据合成，失败优先，画面未判成主界面时不判完成",
       "enum": ["script", "screen", "dual"],
       "default": "script"
     },
