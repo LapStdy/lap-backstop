@@ -46,6 +46,8 @@ class ContextPayload:
     deadline_at: datetime
     secrets: Mapping[str, str]
     verification_policy: Mapping[str, Any]
+    # 内核声明了 Advisor 网关时为 True；worker 侧据此重建 ctx.advisor 代理。
+    advisor: bool = False
 
 
 def plugin_event(name: str) -> EventType:
@@ -117,13 +119,15 @@ def encode_context(ctx: RunContext) -> dict[str, Any]:
         "deadline_at": ctx.deadline_at.astimezone(UTC).isoformat(),
         "secrets": dict(ctx.secrets),
         "verification_policy": dict(ctx.verification_policy),
+        "advisor": ctx.advisor is not None,
     }
 
 
 def decode_context(value: object) -> ContextPayload:
     """解码 RunContext 载荷；缺字段或类型不符抛 ``WorkerPayloadError``。
 
-    ``verification_policy`` 是可选字段：缺省回退空映射，出现但非 JSON 对象时抛错。
+    ``verification_policy`` 与 ``advisor`` 是可选字段：缺省回退空映射与 False，
+    兼容旧消息；出现但类型不符时抛错。
     """
     data = _mapping(value, "context")
     return ContextPayload(
@@ -140,7 +144,15 @@ def decode_context(value: object) -> ContextPayload:
         verification_policy=_json_object(
             data.get("verification_policy", {}), "context.verification_policy"
         ),
+        advisor=_advisor_flag(data),
     )
+
+
+def _advisor_flag(data: Mapping[str, Any]) -> bool:
+    flag = data.get("advisor", False)
+    if not isinstance(flag, bool):
+        raise WorkerPayloadError("context.advisor 应为布尔值")
+    return flag
 
 
 def _mapping(value: object, where: str) -> Mapping[str, Any]:

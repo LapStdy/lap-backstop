@@ -22,7 +22,9 @@ from core.advisor.gateway import (
 )
 from core.clock import VirtualClock
 from core.jobs.run_service import JobRunService
+from core.plugins import rpc_types
 from core.plugins.errors import WorkerTimeoutError
+from core.plugins.rpc_host import AdvisorProxy
 from storage import migrate, open_database
 from storage.repositories.events import EventLog
 from storage.repositories.job_runs import NewRun
@@ -327,3 +329,31 @@ def test_disabled_config_returns_abstain_with_disabled_event(tmp_path: Path) -> 
     assert payload["run_id"] == run_id
     warns = [entry for entry in log.entries if entry.get("event") == "advisor.disabled"]
     assert len(warns) == 1
+
+
+class _RecordingChannel:
+    """通道替身：记录单次超时覆盖并回一份合法应答。"""
+
+    def __init__(self) -> None:
+        self.timeout_seconds: float | None = None
+
+    def call(
+        self,
+        capability: str,
+        method: str,
+        args: Mapping[str, Any],
+        ctx: object,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        self.timeout_seconds = timeout_seconds
+        return rpc_types.encode_advisor_response(ok_response())
+
+
+def test_timeout_override_reaches_channel() -> None:
+    channel = _RecordingChannel()
+    response = AdvisorProxy(channel).advise(
+        object(), AdvisorRequest(kind="probe", deadline_ms=20000)
+    )
+    assert channel.timeout_seconds == 20.0
+    assert response.status is AdvisorStatus.OK

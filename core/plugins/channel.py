@@ -77,14 +77,18 @@ class WorkerChannel:
         method: str,
         args: Mapping[str, Any],
         ctx: RunContext,
+        *,
+        timeout_seconds: float | None = None,
     ) -> object:
         """执行一次能力调用，返回 worker 的原始结果值。
 
         Args:
-            capability: 能力名，如 environment、script、verifier。
+            capability: 能力名，如 environment、script、verifier、advisor。
             method: 能力方法名。
             args: 方法参数，JSON 可序列化。
             ctx: 本次运行上下文。
+            timeout_seconds: 本次调用的超时覆盖（秒）；与通道上限取较小者，
+                只能缩短不能放长，缺省用通道上限。
 
         Returns:
             worker 返回的 JSON 取值；由代理按契约类型解码。
@@ -98,7 +102,9 @@ class WorkerChannel:
             WorkerPayloadError: 协议载荷或插件事件不符合契约。
         """
         self._session.ensure_started()
-        return self._exchange.call(capability, method, args, ctx)
+        return self._exchange.call(
+            capability, method, args, ctx, timeout_seconds=timeout_seconds
+        )
 
     def close(self) -> None:
         """发送 shutdown 并结束进程树；已退出的通道重复关闭无副作用。"""

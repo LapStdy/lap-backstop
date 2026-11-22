@@ -20,13 +20,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO, Final
 
-from contracts import CAPABILITIES, RunContext
+from contracts import CAPABILITIES, AdvisorRequest, AdvisorResponse, RunContext
 from core.plugins import rpc, rpc_types
 from core.plugins.errors import PluginError, WorkerPayloadError
 from core.plugins.loader import load_plugin
 
 # 内核在等待调用结果时同步处理回调；这个超时只防死锁，不是业务截止时间。
 _CALLBACK_TIMEOUT_SECONDS: Final = 30.0
+# Advisor.advise(ctx, request) 的 ctx 在最前（contracts 定死），与其余能力的
+# 中间位置不同，走单独分派。
+_ADVISOR_ADVISE: Final = ("advisor", "advise")
 
 
 class _ProcessClock:
@@ -218,13 +221,15 @@ class _Server:
         target = self._capability(capability)
         if target is None:
             raise WorkerPayloadError(f"插件 {self._plugin_id} 没有 {capability} 能力")
+        call = getattr(target, method, None)
+        if call is None:
+            raise WorkerPayloadError(f"{capability} 缺少方法 {method}")
+        if (capability, method) == _ADVISOR_ADVISE:
+            return call(context, rpc_types.decode_advisor_request(args.get("request")))
         signature = _CALLS.get((capability, method))
         if signature is None:
             raise WorkerPayloadError(f"不支持的能力调用：{capability}.{method}")
         leading, trailing = signature
-        call = getattr(target, method, None)
-        if call is None:
-            raise WorkerPayloadError(f"{capability} 缺少方法 {method}")
         return call(*leading(args), context, *trailing(args))
 
     def _capability(self, name: str) -> object | None:
@@ -250,6 +255,7 @@ class _Server:
                 call_id, kind, path, summary
             ),
             verification_policy=payload.verification_policy,
+            advisor=_AdvisorCallbackProxy(self, call_id) if payload.advisor else None,
         )
 
     def _emit(self, call_id: int, event: str, payload: Mapping[str, Any]) -> None:
@@ -290,6 +296,26 @@ class _Server:
             if message.get("ok") is True:
                 return message.get("value")
             raise WorkerPayloadError(f"内核拒绝回调 {op}：{message.get('error')}")
+
+    def callback(self, call_id: int, op: str, args: Mapping[str, Any]) -> object:
+        """回调入口：给上下文代理（advisor）复用与 _callback 同一条应答通道。"""
+        return self._callback(call_id, op, args)
+
+
+class _AdvisorCallbackProxy:
+    """worker 侧的 AdvisorGateway 代理：advise 经 op=advisor 回调转发内核网关。"""
+
+    def __init__(self, server: _Server, call_id: int) -> None:
+        self._server = server
+        self._call_id = call_id
+
+    def advise(self, request: AdvisorRequest) -> AdvisorResponse:
+        value = self._server.callback(
+            self._call_id,
+            "advisor",
+            {"request": rpc_types.encode_advisor_request(request)},
+        )
+        return rpc_types.decode_advisor_response(value)
 
 
 _Leading = Callable[[Mapping[str, Any]], tuple[object, ...]]
@@ -352,6 +378,7 @@ _RESULT_ENCODERS: Final[Mapping[tuple[str, str], Callable[[Any], dict[str, Any]]
     ("script", "stop"): rpc_types.encode_stop_result,
     ("script", "recover"): rpc_types.encode_recovery_result,
     ("verifier", "verify"): rpc_types.encode_verdict,
+    ("advisor", "advise"): rpc_types.encode_advisor_response,
 }
 
 

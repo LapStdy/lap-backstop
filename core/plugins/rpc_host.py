@@ -10,6 +10,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from contracts import (
+    AdvisorRequest,
+    AdvisorResponse,
     EnvironmentProbe,
     EnvironmentRef,
     Logger,
@@ -108,6 +110,20 @@ class VerifierProxy:
         return rpc_types.decode_verdict(self._channel.call("verifier", "verify", {}, ctx))
 
 
+class AdvisorProxy:
+    """Advisor 能力：单次调用按请求 deadline_ms 覆盖通道超时。"""
+
+    def __init__(self, channel: WorkerChannel) -> None:
+        self._channel = channel
+
+    def advise(self, ctx: RunContext, request: AdvisorRequest) -> AdvisorResponse:
+        args = {"request": rpc_types.encode_advisor_request(request)}
+        value = self._channel.call(
+            "advisor", "advise", args, ctx, timeout_seconds=request.deadline_ms / 1000
+        )
+        return rpc_types.decode_advisor_response(value)
+
+
 def rpc_capabilities(channel: WorkerChannel) -> PluginCapabilities:
     """按 worker 声明的能力装配一份插件能力表。"""
     declared = channel.capabilities
@@ -116,6 +132,7 @@ def rpc_capabilities(channel: WorkerChannel) -> PluginCapabilities:
         environment=EnvironmentProxy(channel) if "environment" in declared else None,
         script=ScriptProxy(channel) if "script" in declared else None,
         verifier=VerifierProxy(channel) if "verifier" in declared else None,
+        advisor=AdvisorProxy(channel) if "advisor" in declared else None,
     )
 
 

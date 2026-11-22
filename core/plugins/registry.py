@@ -101,3 +101,10 @@ class PluginRegistry:
         if verifier is None:
             raise PluginCapabilityError(f"插件 {plugin_id} 没有 verifier 能力")
         return verifier
+
+    def advisor(self, plugin_id: str) -> Advisor:
+        """取 Advisor 能力；未声明抛 ``PluginCapabilityError``。"""
+        advisor = self.get(plugin_id).advisor
+        if advisor is None:
+            raise PluginCapabilityError(f"插件 {plugin_id} 没有 advisor 能力")
+        return advisor
