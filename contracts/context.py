@@ -11,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from contracts.types import AdvisorRequest, AdvisorResponse
+
 
 @runtime_checkable
 class Clock(Protocol):
@@ -51,6 +53,19 @@ EmitEvent = Callable[[str, Mapping[str, Any]], None]
 RecordEvidence = Callable[[str, Path, str], str]
 
 
+@runtime_checkable
+class AdvisorGateway(Protocol):
+    """内核持有的 Advisor 网关：插件经 ctx.advisor 调用，未启用为 None。
+
+    与 abilities.Advisor（插件实现的能力协议）方向相反：能力由插件实现、
+    内核调用；网关由内核实现、插件调用。输入输出契约见 docs/04。
+    """
+
+    def advise(self, request: AdvisorRequest) -> AdvisorResponse:
+        """请求一次建议，结果按 AdvisorResponse 报告；缺席按规则路径继续。"""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -69,3 +84,4 @@ class RunContext:
     emit: EmitEvent
     record_evidence: RecordEvidence
     verification_policy: Mapping[str, Any] = field(default_factory=dict)
+    advisor: AdvisorGateway | None = None

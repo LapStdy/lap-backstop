@@ -91,6 +91,7 @@ def test_registry_matches_contract_code() -> None:
             "emit",
             "record_evidence",
             "verification_policy",
+            "advisor",
         }
     )
     assert {"Verdict", "Evidence", "VerificationPolicy", "RunContext"} <= loaded.type_names

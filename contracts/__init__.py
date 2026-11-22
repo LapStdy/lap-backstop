@@ -13,7 +13,7 @@ from contracts.abilities import (
     ScriptAdapter,
     Verifier,
 )
-from contracts.context import CancelToken, Clock, Logger, RunContext
+from contracts.context import AdvisorGateway, CancelToken, Clock, Logger, RunContext
 from contracts.errors import (
     BASE_CODES,
     DEFAULT_RECOVERY,
@@ -96,6 +96,7 @@ __all__ = [
     "SCENARIO_CODES",
     "TERMINAL_RUN_STATES",
     "Advisor",
+    "AdvisorGateway",
     "AdvisorRequest",
     "AdvisorResponse",
     "AdvisorStatus",

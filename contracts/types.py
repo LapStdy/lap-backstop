@@ -293,6 +293,11 @@ class AdvisorRequest:
     context: JSON = field(default_factory=dict)
     evidence: tuple[str, ...] = ()
     budget: JSON = field(default_factory=dict)
+    call_id: str = ""
+    schema_version: int = 1
+    job_run_id: str = ""
+    plugin_id: str = ""
+    deadline_ms: int = 20000  # 默认 20 秒，与 docs/04 输入契约一致
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,3 +306,6 @@ class AdvisorResponse:
     confidence: float
     result: JSON = field(default_factory=dict)
     usage: JSON = field(default_factory=dict)
+    call_id: str = ""
+    model: str = ""
+    prompt_version: str = ""
