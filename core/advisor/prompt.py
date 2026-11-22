@@ -76,4 +76,10 @@ def render_prompt(version: str, request: AdvisorRequest) -> PromptText:
     return PromptText(text=text, version=version)
 
 
-__all__ = ["CURRENT_VERSION", "PROMPT_VERSION_KEY", "PromptText", "render_prompt", "resolve_prompt_version"]
+__all__ = [
+    "CURRENT_VERSION",
+    "PROMPT_VERSION_KEY",
+    "PromptText",
+    "render_prompt",
+    "resolve_prompt_version",
+]

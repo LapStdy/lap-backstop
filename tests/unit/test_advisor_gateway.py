@@ -7,11 +7,12 @@ import sqlite3
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from contracts import AdvisorRequest, AdvisorResponse, AdvisorStatus, EventType
+from contracts import AdvisorRequest, AdvisorResponse, AdvisorStatus, EventType, RunContext
 from core.advisor.config import resolve_config
 from core.advisor.evidence import AssembledEvidence, PromptText
 from core.advisor.gateway import (
@@ -23,6 +24,7 @@ from core.advisor.gateway import (
 from core.clock import VirtualClock
 from core.jobs.run_service import JobRunService
 from core.plugins import rpc_types
+from core.plugins.channel import WorkerChannel
 from core.plugins.errors import WorkerTimeoutError
 from core.plugins.rpc_host import AdvisorProxy
 from storage import migrate, open_database
@@ -30,6 +32,8 @@ from storage.repositories.events import EventLog
 from storage.repositories.job_runs import NewRun
 
 NOW = datetime(2026, 11, 23, 8, 0, tzinfo=UTC)
+# RunContext 替身：守卫与代理只转发它，不读字段。
+CALLER_CTX = cast("RunContext", SimpleNamespace())
 RUN_ID = "run-1"
 TEMPLATE_ID = "template-1"
 ENABLED_SETTINGS: dict[str, Any] = {
@@ -175,7 +179,7 @@ def make_gateway(
     *,
     assembler: _StubAssembler | None = None,
     settings: Mapping[str, Any] | None = None,
-) -> tuple[AdvisorRunGateway, _RecordingLog, EventLog]:
+) -> tuple[AdvisorRunGateway, _RecordingLog, EventLog, str]:
     log = _RecordingLog()
     config = resolve_config(ENABLED_SETTINGS if settings is None else settings)
     connection, run_id = make_connection(tmp_path)
@@ -261,9 +265,9 @@ def test_timeout_and_5xx_retried_once_others_not() -> None:
         guard = RetryGuardAdvisor(plugin)
         if unavailable:
             with pytest.raises(AdvisorUnavailableError):
-                guard.advise(object(), AdvisorRequest(kind="probe"))
+                guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
         else:
-            guard.advise(object(), AdvisorRequest(kind="probe"))
+            guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
         assert plugin.calls == expected_calls, name
 
 
@@ -271,7 +275,7 @@ def test_non_network_exception_not_retried() -> None:
     plugin = _ScriptedPlugin([ValueError("插件内部错")])
     guard = RetryGuardAdvisor(plugin)
     with pytest.raises(ValueError):
-        guard.advise(object(), AdvisorRequest(kind="probe"))
+        guard.advise(CALLER_CTX, AdvisorRequest(kind="probe"))
     assert plugin.calls == 1
 
 
@@ -351,9 +355,9 @@ class _RecordingChannel:
 
 
 def test_timeout_override_reaches_channel() -> None:
-    channel = _RecordingChannel()
-    response = AdvisorProxy(channel).advise(
-        object(), AdvisorRequest(kind="probe", deadline_ms=20000)
+    recorder = _RecordingChannel()
+    response = AdvisorProxy(cast("WorkerChannel", recorder)).advise(
+        CALLER_CTX, AdvisorRequest(kind="probe", deadline_ms=20000)
     )
-    assert channel.timeout_seconds == 20.0
+    assert recorder.timeout_seconds == 20.0
     assert response.status is AdvisorStatus.OK

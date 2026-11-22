@@ -10,9 +10,7 @@ class Advisor:
         if bool(ctx.config.get("advise_via_callback")):
             if ctx.advisor is None:
                 raise RuntimeError("worker 上下文没有 advisor 网关")
-            reply = ctx.advisor.advise(
-                AdvisorRequest(kind="probe", call_id="cb-1", context={})
-            )
+            reply = ctx.advisor.advise(AdvisorRequest(kind="probe", call_id="cb-1", context={}))
             return AdvisorResponse(
                 status=reply.status,
                 confidence=reply.confidence,

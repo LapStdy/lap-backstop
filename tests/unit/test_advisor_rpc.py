@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -19,8 +18,8 @@ from core.plugins.rpc_host import AdvisorProxy, rpc_capabilities
 from core.plugins.worker_options import WorkerConfig
 from tests.unit.worker_channel_support import (
     PLUGIN_FIXTURES,
-    _ContextDeps,
     _context,
+    _ContextDeps,
     _limits,
 )
 
@@ -110,9 +109,7 @@ def test_registry_advisor_accessor(tmp_path: Path) -> None:
         registry = PluginRegistry()
         registry.register(rpc_capabilities(channel))
         proxy = registry.advisor("advisor_probe")
-        response = proxy.advise(
-            _context(tmp_path), AdvisorRequest(kind="probe", call_id="c-3")
-        )
+        response = proxy.advise(_context(tmp_path), AdvisorRequest(kind="probe", call_id="c-3"))
         assert response.status is AdvisorStatus.OK
         empty = PluginRegistry()
         empty.register(PluginCapabilities(plugin_id="bare"))

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Final, Protocol
 
 from contracts import EvidenceKind, EvidenceSource, Logger
+from core.advisor.prompt import PromptText
 from core.events.evidence import EvidenceDraft, EvidenceService
 from storage.repositories.events import EventLog
 from storage.repositories.evidence import EvidenceRow
@@ -58,14 +59,6 @@ _ABSOLUTE_PATH_RE: Final[re.Pattern[str]] = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class PromptText:
-    """渲染后的 prompt 与版本号；写进 context 并计入输入预算。"""
-
-    text: str
-    version: str
-
-
-@dataclass(frozen=True, slots=True)
 class AssemblerServices:
     """证据组装的协作者：证据服务、事件日志、运行证据目录、编码器与日志出口。"""
 
@@ -89,6 +82,18 @@ class ScreenshotEncoder(Protocol):
     """截图编码器：源图字节转 WebP 字节；失败返回 None，不抛异常。"""
 
     def encode(self, source: bytes) -> bytes | None: ...
+
+
+class EvidenceAssemblerLike(Protocol):
+    """证据组装的协议形态；网关依赖它，测试可注入替身。"""
+
+    def assemble(
+        self,
+        run_id: str,
+        call_id: str,
+        base_context: Mapping[str, Any],
+        prompt: PromptText,
+    ) -> AssembledEvidence: ...
 
 
 class Cv2ScreenshotEncoder:

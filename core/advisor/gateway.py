@@ -28,7 +28,12 @@ from contracts import (
 )
 from contracts.errors import ContractError
 from core.advisor.config import AdvisorConfig, resolve_config
-from core.advisor.evidence import AssemblerServices, Cv2ScreenshotEncoder, EvidenceAssembler
+from core.advisor.evidence import (
+    AssemblerServices,
+    Cv2ScreenshotEncoder,
+    EvidenceAssembler,
+    EvidenceAssemblerLike,
+)
 from core.advisor.prompt import render_prompt, resolve_prompt_version
 from core.api.store import all_settings
 from core.events.evidence import EvidenceService
@@ -109,7 +114,7 @@ class GatewayDeps:
     settings: Mapping[str, Any]
     run_id: str
     plugin_id: str
-    assembler: EvidenceAssembler
+    assembler: EvidenceAssemblerLike
     events: EventLog
     clock: Clock
     log: Logger

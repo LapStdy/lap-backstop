@@ -102,9 +102,7 @@ class WorkerChannel:
             WorkerPayloadError: 协议载荷或插件事件不符合契约。
         """
         self._session.ensure_started()
-        return self._exchange.call(
-            capability, method, args, ctx, timeout_seconds=timeout_seconds
-        )
+        return self._exchange.call(capability, method, args, ctx, timeout_seconds=timeout_seconds)
 
     def close(self) -> None:
         """发送 shutdown 并结束进程树；已退出的通道重复关闭无副作用。"""
