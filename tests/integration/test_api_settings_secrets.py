@@ -19,7 +19,8 @@ from storage import migrate, open_database
 
 NOW = datetime(2026, 10, 26, 9, 0, tzinfo=UTC)
 TOKEN = "secret-token"
-# 与 SECRET_SETTING_KEYS（storage/repositories/config_export.py）一字不差的五个键；
+# settings 出口应遮蔽的凭据键种子：前五个与 SECRET_SETTING_KEYS 一字不差，
+# advisor.api_key 由键名规则命中（storage/repositories/credentials.py 的组合段规则）；
 # 各键值互不相同，正文子串断言才能定位到具体键。
 SECRET_VALUES: dict[str, str] = {
     TOKEN_KEY: TOKEN,
@@ -27,6 +28,7 @@ SECRET_VALUES: dict[str, str] = {
     "notify.webhook": "https://oapi.dingtalk.com/robot/send?access_token=secret-abc",
     "notify.url": "https://ntfy.sh/topic-secret",
     "notify.heartbeat_url": "https://hc-ping.com/secret-uuid",
+    "advisor.api_key": "advisor-secret-9x",
 }
 PLAIN_KEY = "ui.timezone"
 PLAIN_VALUE = "Asia/Shanghai"

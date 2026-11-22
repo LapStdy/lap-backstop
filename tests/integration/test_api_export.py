@@ -25,6 +25,7 @@ TOKEN = "secret-token"
 NOTIFY_TOKEN = "SCT-secret-9x"
 NOTIFY_URL = "https://ntfy.sh/topic-secret"
 HEARTBEAT_URL = "https://hc-ping.com/secret-uuid"
+ADVISOR_API_KEY = "advisor-secret-9x"
 CANARY = "CANARY-126"
 CANARY_NESTED = "K2-126"
 EXPORT_PATH = "/api/v1/export"
@@ -57,6 +58,7 @@ def _seed_settings(connection: sqlite3.Connection) -> None:
             "notify.token": NOTIFY_TOKEN,
             "notify.url": NOTIFY_URL,
             "notify.heartbeat_url": HEARTBEAT_URL,
+            "advisor.api_key": ADVISOR_API_KEY,
             "api.host": "127.0.0.1",
         },
         at=NOW,
@@ -205,11 +207,14 @@ def test_export_hides_token_and_credentials(app: ApiApp) -> None:
     assert "notify.url" not in entries["settings.json"]["values"]
     # dead-man 的 ping 地址同样即凭据，不入导出
     assert "notify.heartbeat_url" not in entries["settings.json"]["values"]
+    # advisor 的模型密钥由键名规则命中，同样不入包
+    assert "advisor.api_key" not in entries["settings.json"]["values"]
     assert response.binary is not None
     assert HEARTBEAT_URL.encode("utf-8") not in response.binary.data
     assert TOKEN.encode("utf-8") not in response.binary.data
     assert NOTIFY_TOKEN.encode("utf-8") not in response.binary.data
     assert NOTIFY_URL.encode("utf-8") not in response.binary.data
+    assert ADVISOR_API_KEY.encode("utf-8") not in response.binary.data
 
 
 def test_export_twice_returns_valid_zips(app: ApiApp) -> None:
