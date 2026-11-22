@@ -196,6 +196,23 @@ def test_private_base_url_rejected(base_url: str, category: str) -> None:
     assert CATEGORY_LABELS[category] in excinfo.value.message
 
 
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://[::1",
+        "http://[",
+        "https://exa\u2100mple.com",
+    ],
+)
+def test_malformed_base_url_rejected(base_url: str) -> None:
+    """urlsplit 形态错误（未闭合 IPv6、NFKC 非法字符）与类别拒绝同一契约收口。"""
+    with pytest.raises(ContractError) as excinfo:
+        resolve_config({"advisor.base_url": base_url}, resolve=_resolving_to(["192.168.1.1"]))
+
+    assert excinfo.value.code is ErrorCode.CONFIG_INVALID
+    assert "advisor.base_url" in excinfo.value.message
+
+
 def test_public_base_url_accepted() -> None:
     config = resolve_config(
         {

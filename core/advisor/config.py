@@ -1,9 +1,10 @@
 """advisor.* 配置解析：settings 表覆盖 defaults.toml，缺省关闭。
 
-解析是纯函数：输入 settings 快照，不写库、不起线程、不持锁，同一输入多次
-调用结果一致。非法值统一抛 E_CONFIG_INVALID 并在 message 点名 advisor.<键>
-（docs/11 配置）。未配置不是非法：enabled 但 base_url/api_key/model 缺项时
-返回 configured=False，由调用方按 docs/04 降级表记 advisor.disabled。
+解析除域名解析结果外是纯函数：输入 settings 快照，不写库、不起线程、不持锁；
+DNS 变化时非空 base_url 的公网判定可能不同。非法值统一抛 E_CONFIG_INVALID
+并在 message 点名 advisor.<键>（docs/11 配置）。未配置不是非法：enabled 但
+base_url/api_key/model 缺项时返回 configured=False，由调用方按 docs/04 降级
+表记 advisor.disabled。
 """
 
 from __future__ import annotations
@@ -185,17 +186,21 @@ def _region(item: Any, key: str) -> tuple[int, int, int, int]:
 def _check_base_url(base_url: str, resolve: Resolver | None) -> None:
     """非空 base_url 必须是公网 http(s) 地址（docs/11 出站判定）；空串是未配置。
 
-    解析失败不算策略拒绝（reject_reason 返回 None），交给既有网络失败路径收口。
+    解析失败不算策略拒绝（reject_reason 返回 None），交给既有网络失败路径收口；
+    地址形态连 urlsplit 都通不过时按非法配置收口，与统一错误契约同形。
 
     Raises:
         ContractError: 地址被拒，message 点名 advisor.base_url 并带类别文案。
     """
     if not base_url:
         return
-    if resolve is None:
-        reason = reject_reason(base_url)
-    else:
-        reason = reject_reason(base_url, resolve=resolve)
+    try:
+        if resolve is None:
+            reason = reject_reason(base_url)
+        else:
+            reason = reject_reason(base_url, resolve=resolve)
+    except ValueError:
+        raise _invalid(f"{BASE_URL_KEY} 不可用：地址形态非法，只允许公网 http(s) 地址") from None
     if reason is None:
         return
     label = CATEGORY_LABELS.get(reason, "地址类别受限")
