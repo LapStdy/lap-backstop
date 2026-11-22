@@ -77,7 +77,10 @@ def _screen_check(ctx: RunContext, frames: FrameSource) -> CheckResult:
         return _note_check(ctx, f"判定器不可用：{error}")
     except (FileNotFoundError, ValueError) as error:
         return _note_check(ctx, f"判定模板不可用：{error}")
-    frame = frames.capture()
+    try:
+        frame = frames.capture()
+    except Exception as error:  # 帧源实现（含超时事件写入口）的意外异常按截帧失败收口，不打断验证
+        return _note_check(ctx, f"截帧异常：{error}")
     if frame is None:
         return _note_check(ctx, "截帧失败：帧源未返回帧")
     started = ctx.clock.monotonic()

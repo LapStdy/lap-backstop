@@ -22,7 +22,7 @@ from plugins.maa.capabilities.verifier import DEFAULT_POLICY_ID, EVIDENCE_LOG_NA
 from plugins.maa.capabilities.verify_screen import SCREEN_NOTE_NAME
 from plugins.maa.logparse import GUI_LOG_NAME
 from plugins.maa.session import SessionMarker, write_marker
-from plugins.maa.vision.frames import Frame, FrameOrigin
+from plugins.maa.vision.frames import Frame, FrameOrigin, FrameSource
 from tests.maa_vision_support import fixture_frame, load_manifest
 
 NOW = datetime(2026, 11, 8, 12, 0, tzinfo=UTC)
@@ -78,6 +78,13 @@ class _FakeFrames:
         return self._frames.pop(0) if self._frames else None
 
 
+class _RaisingFrames:
+    """截帧抛异常的假帧源：模拟帧源实现内部的意外异常（如超时事件写入口不可用）。"""
+
+    def capture(self) -> Frame | None:
+        raise RuntimeError("截帧实现内部异常")
+
+
 def _context(maa_dir: Path, *, config_extra: Mapping[str, Any] | None = None) -> RunContext:
     """构造上下文；证据登记回调核对文件确实落在证据目录里。"""
     evidence = maa_dir / "evidence"
@@ -109,7 +116,7 @@ def _context(maa_dir: Path, *, config_extra: Mapping[str, Any] | None = None) ->
     )
 
 
-def _verify(tmp_path: Path, frames: _FakeFrames, mode: str) -> Verdict:
+def _verify(tmp_path: Path, frames: FrameSource, mode: str) -> Verdict:
     """按指定档位跑一次验证：画面侧用注入帧源，脚本侧按 tmp_path 的日志现状。"""
     return MaaVerifier(frames=frames).verify(_context(tmp_path, config_extra={"verify_mode": mode}))
 
@@ -246,6 +253,14 @@ def test_screen_capture_failure_unknown(tmp_path: Path) -> None:
     assert verdict.status is VerdictStatus.UNKNOWN
     assert "截帧失败" in verdict.reason
     assert frames.captures == 1
+    assert (tmp_path / "evidence" / SCREEN_NOTE_NAME).is_file()
+
+
+def test_screen_capture_exception_unknown(tmp_path: Path) -> None:
+    """帧源抛异常：screen 档按截帧失败收口记 unknown，不把异常抛给调用方。"""
+    verdict = _verify(tmp_path, _RaisingFrames(), "screen")
+    assert verdict.status is VerdictStatus.UNKNOWN
+    assert "截帧异常" in verdict.reason
     assert (tmp_path / "evidence" / SCREEN_NOTE_NAME).is_file()
 
 

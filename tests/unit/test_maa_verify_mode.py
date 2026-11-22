@@ -348,6 +348,8 @@ def test_policy_id_fills_unknown_verdict_from_template(tmp_path: Path) -> None:
     mark_run(tmp_path)
     app_log(tmp_path, COMPLETED_LINES)
     policy: dict[str, Any] = {"id": "policy-x", "params": {"mode": "screen"}}
-    verdict = MaaVerifier().verify(_context(tmp_path, verification_policy=policy))
+    verdict = MaaVerifier(frames=_FakeFrames([])).verify(
+        _context(tmp_path, verification_policy=policy)
+    )
     assert verdict.status is VerdictStatus.UNKNOWN
     assert verdict.policy_id == "policy-x"
