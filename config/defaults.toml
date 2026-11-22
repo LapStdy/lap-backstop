@@ -73,7 +73,7 @@ heartbeat_url = ""
 # max_cost_per_run: 元/运行，0–1000；max_cost_per_day: 元/天，0–10000；
 # confidence_min: 0–1，建议置信度低于阈值只记录不执行；
 # forbidden_regions: 禁止区域数组，每项含 x/y/w/h 整数像素，x/y≥0、w/h≥1，默认空清单；
-# cache_ttl_hours: 小时，1–168。
+# cache_ttl_hours: 小时，1–168；prompt_version: prompt 模板版本，正文随代码内置。
 enabled = false
 base_url = ""
 api_key = ""
@@ -86,6 +86,7 @@ max_cost_per_day = 1.00
 confidence_min = 0.7
 forbidden_regions = []
 cache_ttl_hours = 24
+prompt_version = "advisor/1"
 
 [backup]
 # 证据增量镜像的体积阈值（GB）：证据根总量超过时只搬 verdict 引用到的证据（docs/08 备份与恢复）。
