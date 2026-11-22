@@ -64,6 +64,29 @@ backoff_seconds = [5, 30]
 use_proxy = false
 heartbeat_url = ""
 
+[advisor]
+# AI 建议服务（docs/04）：旁路能力，默认关闭，关闭时五个决策点都走规则路径。
+# enabled: bool；base_url: 出站 http(s) 地址，须公网，空串=未配置；
+# api_key: 服务商密钥，只存 settings 表，读取应答与导出屏蔽（docs/03 凭据键）；
+# model: 模型标识，厂商标识以接线为准；timeout_ms: 毫秒，1–120000；
+# max_calls_per_run: 次/运行，1–100；max_calls_per_day: 次/天，1–10000；
+# max_cost_per_run: 元/运行，0–1000；max_cost_per_day: 元/天，0–10000；
+# confidence_min: 0–1，建议置信度低于阈值只记录不执行；
+# forbidden_regions: 禁止区域数组，每项含 x/y/w/h 整数像素，x/y≥0、w/h≥1，默认空清单；
+# cache_ttl_hours: 小时，1–168。
+enabled = false
+base_url = ""
+api_key = ""
+model = "deepseek-flash"
+timeout_ms = 20000
+max_calls_per_run = 8
+max_calls_per_day = 40
+max_cost_per_run = 0.30
+max_cost_per_day = 1.00
+confidence_min = 0.7
+forbidden_regions = []
+cache_ttl_hours = 24
+
 [backup]
 # 证据增量镜像的体积阈值（GB）：证据根总量超过时只搬 verdict 引用到的证据（docs/08 备份与恢复）。
 evidence_mirror_threshold_gb = 20
