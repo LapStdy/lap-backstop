@@ -1,0 +1,20 @@
+# 受管事实白名单：每条事实的真源取值路径，以及找出「提及它的数字」的正则。
+# 正则需要一个名为 value 的命名分组，命中后只核对这个分组捕获的数字——整行里
+# 其他数字（行数、耗时、目录名）不是本条事实，不参与比较。
+# 白名单只收「已经漂移过」或「一改就要同步多处」的数字。上限 10 条，超了先删最
+# 不痛的条目，而不是加豁免。
+
+[[fact]]
+name = "测试用例数"
+pattern = "(?P<value>\\d[\\d,]*)\\s*[个条]\\s*用例"
+value_source = "docs/evidence/baselines.toml:test_cases"
+
+[[fact]]
+name = "MAA 版本"
+pattern = "MAA[ \t|]*(?:版本[ \t|]*)?(?P<value>\\d+\\.\\d+(?:\\.\\d+)?)"
+value_source = "docs/evidence/baselines.toml:maa_version"
+
+[[fact]]
+name = "门禁轴数"
+pattern = "(?P<value>\\d+)\\s*条轴"
+value_source = "docs/evidence/baselines.toml:gate_axes"

@@ -1,8 +1,8 @@
-"""七条门禁命令的统一入口。
+"""门禁命令的统一入口。
 
 默认按改动面选轴：只改文档时只跑文档对账，改到代码时用 import 闭包收窄 pytest。
-``--full`` 跑满七条轴，是交付与推送前的判据；分档模式只用于中途迭代。口径见 docs/12
-的门禁一节。
+计划执行前先跑文档红线 ratchet，红线数上涨即失败。``--full`` 跑满七条轴，是交付
+与推送前的判据；分档模式只用于中途迭代。口径见 docs/12 的门禁一节。
 """
 
 from __future__ import annotations
@@ -92,6 +92,11 @@ def _axis_contracts() -> list[str]:
 
 def _axis_artifacts() -> list[str]:
     return [sys.executable, "scripts/check_artifacts.py", "."]
+
+
+def _axis_doc_redlines() -> list[str]:
+    """文档红线 ratchet：三个文档检查器的红线数只许降不许升，故先于计划执行。"""
+    return [sys.executable, "scripts/check_doc_redlines.py"]
 
 
 def pytest_command(tests: tuple[str, ...] = ()) -> list[str]:
@@ -185,6 +190,18 @@ def run_plan(plan: Plan) -> int:
     return 0
 
 
+def run_doc_redlines() -> int:
+    """先跑文档红线 ratchet：红线数上涨要立刻失败，不必等八分钟的全量轴跑完。"""
+    command = _axis_doc_redlines()
+    print(f"\n$ {' '.join(command)}")
+    started = time.monotonic()
+    completed = subprocess.run(command, cwd=ROOT, check=False, env=_env(), timeout=TIMEOUT_SECONDS)
+    print(f"用时 {time.monotonic() - started:.1f} 秒")
+    if completed.returncode != 0:
+        print("门禁失败：文档红线 ratchet（红线数超过 docs/evidence/redlines.toml 的记录值）")
+    return completed.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     """入口：解析参数、打印计划、按计划执行；``--dry-run`` 只打印不执行。"""
     arguments = list(sys.argv[1:] if argv is None else argv)
@@ -194,6 +211,9 @@ def main(argv: list[str] | None = None) -> int:
         for command in plan.commands:
             print("$ " + " ".join(command))
         return 0
+    code = run_doc_redlines()
+    if code != 0:
+        return code
     code = run_plan(plan)
     if code != 0:
         return code
