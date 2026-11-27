@@ -9,7 +9,7 @@
 | 项 | 路径或取值 |
 |---|---|
 | MAA 程序 | `H:/MAA/MAA.exe` |
-| MAA 版本 | 6.20.1 |
+| MAA 版本 | 取值见 [src:evidence/2026-11-28-环境构成核对.md] |
 | 主配置 | `H:/MAA/config/gui.new.json` |
 | 另一份配置 | `H:/MAA/config/gui.json` 与其 `*.bak` |
 | GUI 日志 | `H:/MAA/debug/gui.log` |
@@ -33,10 +33,10 @@ Start-Process -FilePath 'H:\MAA\MAA.exe' -WorkingDirectory 'H:\MAA'
 
 - 不带命令行参数，工作目录必须是 `H:/MAA`，否则相对路径解析错位。
 - 启动前清空三个代理变量；代理不通时 MAA 的上报与更新请求会卡住。
-- 启动日志依次出现 `MaaAssistantArknights GUI started`、`Version v6.20.1`、`User Dir H:\MAA\`。
-- 启动到资源加载完成约 72 秒；其中 `LoadResource` 一段实测 37.4 秒，其余是配置加载与初始化。
-- `RunDirectly=true` 时，启动后约 30 到 70 秒自动进入任务链；`false` 时停在主界面等待开始。
-- 启动等待上限 180 秒；超时记 `E_SCRIPT_RESOURCE_TIMEOUT`，不再等。
+- 启动日志依次出现 `MaaAssistantArknights GUI started`、`Version v` 加版本号、`User Dir H:\MAA\`。
+- 启动到资源加载完成的实测耗时见 [src:evidence/2026-11-28-MAA与日常运行观测.md]；其中 `LoadResource` 一段占大头，其余是配置加载与初始化。
+- `RunDirectly=true` 时，启动后到自动进入任务链的时延见 [src:evidence/2026-11-28-MAA与日常运行观测.md]；`false` 时停在主界面等待开始。
+- 启动等待上限见 [src:evidence/2026-11-28-arknights参数核对.md]；超时记 `E_SCRIPT_RESOURCE_TIMEOUT`，不再等。
 
 ## 连接
 
@@ -51,10 +51,10 @@ Start-Process -FilePath 'H:\MAA\MAA.exe' -WorkingDirectory 'H:\MAA'
 | adb 自动重启 | 开 |
 | 退出时结束 adb | 开 |
 
-- 连接耗时实测约 5 秒；日志出现 `正在连接模拟器……`、`完整 MuMu 增强已就位`、`最快截图耗时: 7ms (MumuExtras)`。
+- 连接耗时实测见 [src:evidence/2026-11-28-MAA与日常运行观测.md]；日志出现 `正在连接模拟器……`、`完整 MuMu 增强已就位` 与 `最快截图耗时` 行（耗时登记见 [src:evidence/2026-11-15-截帧通道实测.md]）。
 - asst 日志记录 `MuMu extras input is ready[m_width=1280] [m_height=720]`，确认原生触控已就绪。
 - 触摸走原生通道，asst 日志的 `mumu click: (x, y)` 与 `mumu swipe` 是 MAA 发出的输入事件。
-- 截图走原生渲染，`ConnectionInfo` 的 `ScreencapCost` 给出平均值、最大值、最小值，实测 4 到 7 毫秒。
+- 截图走原生渲染，`ConnectionInfo` 的 `ScreencapCost` 给出平均值、最大值、最小值，实测区间见 [src:evidence/2026-11-15-截帧通道实测.md]。
 - 平台不重复连接 MAA 的 adb；MAA 运行时平台只读日志与截图，不发送输入。
 
 ## 日志信号
@@ -108,8 +108,8 @@ Start-Process -FilePath 'H:\MAA\MAA.exe' -WorkingDirectory 'H:\MAA'
 写入规则：
 
 1. 先退出 MAA。MAA 退出时把内存配置写回 `gui.new.json`，运行中写入会被覆盖。
-2. 用 `tasklist /FI "IMAGENAME eq MAA.exe"` 检测；在跑时拒绝写入并返回 `E_CONFIG_LOCKED`，等 30 秒后仍运行则停止 MAA 再试。
-3. 每次写入前备份为 `gui.new.json.<YYYYmmdd-HHMMSS>.bak`，保留最近 20 份。
+2. 用 `tasklist /FI "IMAGENAME eq MAA.exe"` 检测；在跑时拒绝写入并返回 `E_CONFIG_LOCKED`，等待后仍运行则停止 MAA 再试（等待时长见 [src:evidence/2026-11-28-arknights参数核对.md]）。
+3. 每次写入前备份为 `gui.new.json.<YYYYmmdd-HHMMSS>.bak`，保留份数见 [src:evidence/2026-11-28-arknights参数核对.md]。
 4. 写临时文件 `.json.tmp`，再原子替换；保持 UTF-8 无 BOM、缩进 2、LF 换行。
 5. 写入后读回，比对字段与文件哈希；不一致回滚到备份并记 `E_CONFIG_INVALID`。
 6. 列表字段 `StagePlan`、`RoomList`、`StageList` 必须写 JSON 数组；类型写错会让整份配置解析失败。
@@ -145,7 +145,7 @@ Start-Process -FilePath 'H:\MAA\MAA.exe' -WorkingDirectory 'H:\MAA'
 
 ## Timers
 
-`Timers` 在根层级，含 `ForceScheduledStart`、`ShowWindowBeforeForceScheduledStart`、`CustomConfig`、`NotifyBeforeScheduledStart`、`ScheduledStartNotificationMinutes`、`ScheduledWakeUp` 与 8 个定时槽 `List[0..7]`，每槽有 `Id`、`IsEnabled`、`Config`、`Hour`、`Minute`。
+`Timers` 在根层级，含 `ForceScheduledStart`、`ShowWindowBeforeForceScheduledStart`、`CustomConfig`、`NotifyBeforeScheduledStart`、`ScheduledStartNotificationMinutes`、`ScheduledWakeUp` 与定时槽 `List[0..7]`（槽位规模见 [src:evidence/2026-11-28-arknights参数核对.md]），每槽有 `Id`、`IsEnabled`、`Config`、`Hour`、`Minute`。
 
 - 平台是唯一调度者；MAA 定时槽全部 `IsEnabled=false`，`ScheduledWakeUp=false`。
 - MAA 定时启动与平台调度同时启用会造成重复执行，且 MAA 侧没有幂等键与证据链。
