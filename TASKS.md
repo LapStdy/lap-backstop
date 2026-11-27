@@ -58,8 +58,10 @@
 
 - [ ] `docs-ui` 分支合并时对齐 README「技术栈」的前端行与该分支新增的 ADR 0012：分支把 docs/06 改为四页并定前端为零依赖原生，不含 README。
 - [ ] 状态机集中：把 `docs/02-架构.md` 的四张状态机表移入 05 契约-调度与作业（用户 2026-11-28 拍板暂缓，因 `tests/state_tables.py` 按 02 解析）。同一卡须同步改 `tests/state_tables.py` 的 `DOC_PATH` 与对账文案、取得用户授权，且迁移条件零改动。
-- [ ] 端点表单一真源收口：`tests/contract/test_api_docs.py` 的 `DOCS_PATH` 改读 `docs/_generated/endpoints.md`，随后删除 `docs/03-数据模型与接口.md` 的「端点一览」表（卡151 因 tests/ 今夜冻结而暂留该表作机器对账锚点）。须用户授权改 tests。
 - [ ] P7 重命名与归档时同步核对代码注释与配置里的文档文件号引用（`contracts/context.py`、`config/defaults.toml`、`core/supervisor_leases.py` 等按文件名引用 docs/05、docs/09 的注释），统一为新编号与文件名。
+- [ ] P7 归档旧篇：旧 `docs/10`–`docs/14` 与旧 `docs/08`、`docs/04-AI服务`、`docs/05-插件与适配器`、`docs/09-调度与作业语义` 移入 archive 后，同步改 `docs/00-总览与索引.md`（分类与地图）、`AGENTS.md` 阅读入口、`scripts/gate.py` docstring 的「docs/12」引用；删旧文后红线会显著下降，按实测再下调 `docs/evidence/redlines.toml`。
+- [ ] 代码注释与文档引用同步：`core/api/notifications_api.py`、`notifications_store.py`、`hostops_api.py`、`runs_api.py`、`schedules_api.py`、`system_api.py`、`templates_api.py` 与 `tests/integration/test_api_*.py` 首行 docstring 仍写「docs/03 端点表／端点一览」，已失锚；下一张代码卡统一改指 `docs/_generated/endpoints.md` 或 04，并重跑 `gen_docs.py`。
+- [ ] 生成物换行：`gen_docs.py` 落盘 LF，`core.autocrlf=true` 检出 CRLF，重跑后 porcelain 现纯 EOL 型 M；若要天然干净，加 `.gitattributes`（`docs/_generated/** text eol=lf`）或调 autocrlf。
 - [ ] AI 端点接线：`POST /api/v1/advisor/suggest` 在 main 的 ROUTES 不存在（卡137/139 在途），08 行为-AI介入 现按「无端点」成文；卡139 合并时在 04-契约-接口 补端点并在 08 挂接。
 
 ## 技术验证
