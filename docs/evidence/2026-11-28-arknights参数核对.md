@@ -54,7 +54,6 @@
 | `CONNECTING` 超时 | 30 秒 | `plugins/maa/vision/readiness.py` 的 `CONNECT_TIMEOUT` |
 | `LOADING` 超时 | 120 秒 | `plugins/maa/vision/readiness.py` 的 `LOADING_TIMEOUT` |
 | `OVERLAY` 每类超时 | 60 秒 | `plugins/maa/vision/readiness.py` 的 `OVERLAY_TIMEOUT` |
-| 冻结回归总时长预算 | < 5 秒 | 正文测试口径登记 |
 
 ## MAA 配置与对照参数
 
