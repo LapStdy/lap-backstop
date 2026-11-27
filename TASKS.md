@@ -57,6 +57,7 @@
 
 - [ ] `docs-ui` 分支合并时对齐 README「技术栈」的前端行与该分支新增的 ADR 0012：分支把 docs/06 改为四页并定前端为零依赖原生，不含 README。
 - [ ] 状态机集中：把 `docs/02-架构.md` 的四张状态机表移入 05 契约-调度与作业（用户 2026-11-28 拍板暂缓，因 `tests/state_tables.py` 按 02 解析）。同一卡须同步改 `tests/state_tables.py` 的 `DOC_PATH` 与对账文案、取得用户授权，且迁移条件零改动。
+- [ ] 端点表单一真源收口：`tests/contract/test_api_docs.py` 的 `DOCS_PATH` 改读 `docs/_generated/endpoints.md`，随后删除 `docs/03-数据模型与接口.md` 的「端点一览」表（卡151 因 tests/ 今夜冻结而暂留该表作机器对账锚点）。须用户授权改 tests。
 
 ## 技术验证
 
