@@ -1,4 +1,4 @@
-"""docs/03 端点表与 ROUTES 的对账：文档表格与请求-响应路由必须集合相等。
+"""生成物端点表与 ROUTES 的对账：docs/_generated/endpoints.md 与请求-响应路由必须集合相等。
 
 解析只认「| 方法 | 路径 | 说明 |」三列表格；SSE 流式端点不走 ROUTES，
 不在对账范围。解析失败按 ValueError 报出，由测试变红，不静默跳过。
@@ -13,7 +13,7 @@ import pytest
 
 from core.api.app import ROUTES
 
-DOCS_PATH = Path(__file__).resolve().parents[2] / "docs" / "03-数据模型与接口.md"
+DOCS_PATH = Path(__file__).resolve().parents[2] / "docs" / "_generated" / "endpoints.md"
 
 Route = tuple[str, str]
 
@@ -108,11 +108,11 @@ def implemented_routes() -> set[Route]:
 
 
 def docs_route_table() -> set[Route]:
-    """docs/03 端点表的解析结果。"""
+    """生成物 docs/_generated/endpoints.md 端点表的解析结果。"""
     return parse_route_table(DOCS_PATH.read_text(encoding="utf-8"))
 
 
-def test_docs_endpoint_table_matches_implemented_routes() -> None:
+def test_generated_endpoint_table_matches_implemented_routes() -> None:
     diff = route_diff(docs_route_table(), implemented_routes())
     assert diff == "", diff
 
