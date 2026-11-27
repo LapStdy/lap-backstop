@@ -1,4 +1,4 @@
-"""把 docs/02 的两张迁移表解析成枚举集合。
+"""把 05 契约-调度与作业（docs/09）的两张迁移表解析成枚举集合。
 
 文档是迁移表的唯一真源：测试拿这里的结果比对 core 里的状态机，每条边都由文档生成。
 表格格式、状态名或行列数不符合预期时直接抛 ``DocumentTableError``，不静默降级。
@@ -16,7 +16,7 @@ from typing import Final
 
 from contracts import EnvironmentState, RunState
 
-DOC_PATH: Final = Path(__file__).resolve().parents[1] / "docs" / "02-架构.md"
+DOC_PATH: Final = Path(__file__).resolve().parents[1] / "docs" / "09-调度与作业语义.md"
 
 ANY_STATE_LABEL: Final = "任意状态"
 NO_TARGET_LABEL: Final = "无"
@@ -25,7 +25,7 @@ _SEPARATOR: Final = re.compile(r":?-{3,}:?")
 
 
 class DocumentTableError(ValueError):
-    """docs/02 里的迁移表与预期的表格结构或状态名不符。"""
+    """05 契约-调度与作业（docs/09）里的迁移表与预期的表格结构或状态名不符。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +145,7 @@ def _section(text: str, title: str) -> tuple[str, ...]:
     heading = f"### {title}"
     starts = [index for index, line in enumerate(lines) if line.strip() == heading]
     if not starts:
-        raise DocumentTableError(f"docs/02 里找不到小节：{title}")
+        raise DocumentTableError(f"05 契约-调度与作业（docs/09）里找不到小节：{title}")
     body: list[str] = []
     for line in lines[starts[0] + 1 :]:
         if line.startswith("## ") or line.startswith("### "):
