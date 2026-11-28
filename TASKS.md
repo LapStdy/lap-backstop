@@ -56,23 +56,24 @@
 
 ## 文档口径
 
-- [ ] `docs-ui` 分支合并时对齐 README「技术栈」的前端行与该分支新增的 ADR 0012：分支把 docs/06 改为四页并定前端为零依赖原生，不含 README。
-- [ ] 状态机集中：把 `docs/02-架构.md` 的四张状态机表移入 05 契约-调度与作业（用户 2026-11-28 拍板暂缓，因 `tests/state_tables.py` 按 02 解析）。同一卡须同步改 `tests/state_tables.py` 的 `DOC_PATH` 与对账文案、取得用户授权，且迁移条件零改动。
 - [ ] P7 重命名与归档时同步核对代码注释与配置里的文档文件号引用（`contracts/context.py`、`config/defaults.toml`、`core/supervisor_leases.py` 等按文件名引用 docs/05、docs/09 的注释），统一为新编号与文件名。
-- [ ] P7 归档旧篇：旧 `docs/10`–`docs/14` 与旧 `docs/08`、`docs/04-AI服务`、`docs/05-插件与适配器`、`docs/09-调度与作业语义` 移入 archive 后，同步改 `docs/00-总览与索引.md`（分类与地图）、`AGENTS.md` 阅读入口、`scripts/gate.py` docstring 的「docs/12」引用；删旧文后红线会显著下降，按实测再下调 `docs/evidence/redlines.toml`。
+- [ ] P7 状态机指针同步：`docs/03-数据模型与接口.md:12`（「运行与环境的状态机见 [02]」）、`:47`（「state 取值与迁移见 [02] 状态机 JobRun」）、`:75`（「state 枚举见 [02] 状态机 Environment」）与 `docs/04-契约-接口.md:239`（「枚举见 [02] 状态机 JobRun」）四处仍把状态机指到 02；02 的 `## 状态机`（`docs/02-架构.md:79-81`）已只剩一句指针，表体与迁移条件在 [05 篇](docs/09-调度与作业语义.md) 的 `## 状态机` 节（131 行起：`### Environment` 133、`### JobRun` 149、`### 状态迁移` 166、`### Phase` 192、`### ResourceLease` 203）。改指 09 并核全仓无「见 02 状态机」类残留（156-F1）。
+- [ ] P7 散文状态枚举定口径：`docs/01-需求与边界.md:50`（P-205「leased → released」与 expiring 事务说明）、`:58`（P-301 JobRun 十二状态箭头链）、`docs/03-数据模型与接口.md:89`（resource_leases「state 只有 leased / released」与 free 口径）在需求/表结构篇复述状态名，与 [05 篇](docs/09-调度与作业语义.md) 状态表双写，改状态机要两处同步。若按「唯一清单」口径治理，P-301 链改指 09 状态机节；需求层是否允许散文复述需拍板（156-F3）。
+- [ ] P7 归档旧篇：旧 `docs/04-AI服务`、`docs/06-图形界面`、`docs/07-Android客户端`、`docs/08-宿主与运维`、`docs/10-工程宪法`、`docs/11-代码规约`、`docs/12-测试与质量门禁`、`docs/13-变更与演进`、`docs/14-开源与许可` 移入 `archive/docs-v2-<归档日>/` 后，同步改 `docs/00-总览与索引.md`（分类与地图）、`README.md` 文档地图（补 09/10/11 三篇）、`AGENTS.md` 阅读入口、`scripts/gate.py` docstring 的「docs/12」引用；`docs/05-插件与适配器`（新 06 篇）与 `docs/09-调度与作业语义`（新 05 篇）是在用篇、不归档。删旧文后红线会显著下降，按实测再下调 `docs/evidence/redlines.toml`。
 - [ ] 代码注释与文档引用同步：`core/api/notifications_api.py`、`notifications_store.py`、`hostops_api.py`、`runs_api.py`、`schedules_api.py`、`system_api.py`、`templates_api.py` 与 `tests/integration/test_api_*.py` 首行 docstring 仍写「docs/03 端点表／端点一览」，已失锚；下一张代码卡统一改指 `docs/_generated/endpoints.md` 或 04，并重跑 `gen_docs.py`。
 - [ ] 生成物换行：`gen_docs.py` 落盘 LF，`core.autocrlf=true` 检出 CRLF，重跑后 porcelain 现纯 EOL 型 M；若要天然干净，加 `.gitattributes`（`docs/_generated/** text eol=lf`）或调 autocrlf。
 - [ ] AI 端点接线：`POST /api/v1/advisor/suggest` 在 main 的 ROUTES 不存在（卡137/139 在途），08 行为-AI介入 现按「无端点」成文；卡139 合并时在 04-契约-接口 补端点并在 08 挂接。
 
 ## 技术验证
 
-- [ ] MAA 失败分类：开始唤醒失败、掉线、任务出错、更新/维护的显式归类统计；现有计数是 29 天 60 次开跑、44 次完成、8 次掉线、3 轮任务错误（README「当前状态」）。
+- [ ] MAA 失败分类：开始唤醒失败、掉线、任务出错、更新/维护的显式归类统计；现有计数是 29 天 60 次开跑、44 次完成、8 次掉线、3 轮任务错误（[evidence/2026-11-28-MAA与日常运行观测.md](docs/evidence/2026-11-28-MAA与日常运行观测.md)「日常作业统计」）。
 - [ ] MAAEnd 的日志与完成信号样本。
 - [ ] 一次性弹窗的复现约束：签到、补给签到、公告同日只弹一次，真机复现需换账号或等次日；写进测试说明与样本准备步骤。
-- [ ] 自动登录、计划任务唤醒、BIOS 来电自启的可行性；本机自动登录未开启（AutoAdminLogon=0）已实测（README「当前状态」）。
+- [ ] 自动登录、计划任务唤醒、BIOS 来电自启的可行性；本机自动登录未开启（AutoAdminLogon=0）已实测（`lap-backstop doctor` 第 10 项只读核对，口径见 [07 篇](docs/07-行为-宿主与运维.md)「自动登录」）。
 - [ ] MuMu 原生截图 DLL 的稳定性与失效条件：已有 2026-11-15 真机 5 次 3.3–6.0 毫秒、同刻 adb 236–822 毫秒对照（[arknights/00](docs/arknights/00-方舟日常.md)）；实例重启、多开、窗口遮挡与长时间运行下的失效形态未验。
 - [ ] 磁盘与日志增长速度，30 天保留是否可行。
 - [ ] Tailscale 在手机上的断线/耗电表现。
+- [ ] 状态机对账文案随真源派生：`tests/state_tables.py:19` 的 `DOC_PATH` 改指其他文档时，`:1` 模块 docstring、`:28` 的 `DocumentTableError` docstring 与 `:148` 的「找不到小节」报错仍硬编码「05 契约-调度与作业（docs/09）」，文案不随真源走（搬表时已手工同步过一轮）。改为由 `DOC_PATH` 派生（如 `DOC_PATH.name`），两处 docstring 与报错文案同步（156-F2）。
 
 ## 2026-11-21 审查夜遗留
 
