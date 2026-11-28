@@ -1,9 +1,10 @@
 # 受管数字基线：下面每个数字的全仓唯一真源就是本文件。
 # 文档需要提到这些数字时只能引用本文件或生成物，不许自写；检查器会逐条核对。
 # 新增条目同时要在 scripts/guarded_facts.toml 登记 pattern 与取值路径。
+# 值更新日期与实测方式见 docs/evidence/2026-11-29-受管数字重校.md。
 
-test_cases = 2072
-maa_version = "6.22.0"
+test_cases = 2076
+maa_version = "6.23.1"
 doc_pages = 43
 adr_pages = 16
 gate_axes = 8
