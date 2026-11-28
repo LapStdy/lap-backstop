@@ -3,7 +3,7 @@
 # 新增条目同时要在 scripts/guarded_facts.toml 登记 pattern 与取值路径。
 # 值更新日期与实测方式见 docs/evidence/2026-11-29-受管数字重校.md。
 
-test_cases = 2090
+test_cases = 2123
 maa_version = "6.23.1"
 doc_pages = 43
 adr_pages = 16
