@@ -21,9 +21,10 @@ from storage import migrate, open_database
 from tests.notify_support import StubChannel
 
 NOW = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
-HEARTBEAT_URL = "https://hc-ping.com/0f4d1a8e-9abc-4def-8123-456789abcdef"
+# 公网字面量而非域名：域名会触发真实 DNS 解析，违反 docs/12 测试不连真实网络
+HEARTBEAT_URL = "https://8.8.8.8/0f4d1a8e-9abc-4def-8123-456789abcdef"
 # docs/08 脱敏口径：来源加其后前 6 位
-REDACTED_URL = "https://hc-ping.com/0f4d1"
+REDACTED_URL = "https://8.8.8.8/0f4d1"
 ENABLED_NOTIFY: dict[str, Any] = {
     "notify.enabled": True,
     "notify.channel": "serverchan",
@@ -95,6 +96,16 @@ def deadman_lines(data_root: Path) -> list[dict[str, object]]:
     ]
 
 
+def run_rejected_round(data_root: Path, target: str) -> dict[str, object]:
+    """按通过检查跑一轮被拒目标的心跳，断言零请求后返回唯一结果行。"""
+    write_settings(data_root, {"notify.heartbeat_url": target})
+    transport = RecordingTransport()
+    run_deadman(data_root, PASS_REPORT, transport)
+    assert transport.requests == []
+    [line] = deadman_lines(data_root)
+    return line
+
+
 def test_pass_round_pings_configured_url_once(data_root: Path) -> None:
     # 恰好一次、GET、超时上限 5 秒（docs/08 外部报警）
     write_settings(data_root, {"notify.heartbeat_url": HEARTBEAT_URL})
@@ -105,6 +116,65 @@ def test_pass_round_pings_configured_url_once(data_root: Path) -> None:
     assert line["event"] == "deadman.heartbeat"
     assert line["url"] == REDACTED_URL
     assert line["result"] == "ok"
+
+
+def test_pass_round_rejects_loopback_heartbeat_target(data_root: Path) -> None:
+    # 非公网目标在建连前拒绝：不构造请求不发起连接，按既有失败形态落 failed（ADR 0017）
+    line = run_rejected_round(data_root, "http://127.0.0.1:9/ping")
+    assert line["event"] == "deadman.heartbeat"
+    assert line["result"] == "failed"
+    assert line["detail"] == "目标地址被拒绝：回环地址"
+
+
+def test_rejected_target_never_appears_unredacted(data_root: Path) -> None:
+    # 被拒目标只以脱敏形态出现：整行 JSON 与 detail 都不含完整地址
+    target = "http://127.0.0.1:9/robot/0f4d1a8e-9abc-4def-8123-456789abcdef"
+    line = run_rejected_round(data_root, target)
+    assert line["url"] == "http://127.0.0.1:9/robot"
+    assert line["detail"] == "目标地址被拒绝：回环地址"
+    assert target not in json.dumps(line, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("target", "label"),
+    [
+        ("http://10.1.2.3:9/ping", "私网地址"),
+        ("http://192.168.1.10:9/ping", "私网地址"),
+        ("http://169.254.9.9:9/ping", "链路本地地址"),
+        ("http://100.64.0.13:9/ping", "运营商级 NAT 段地址"),
+        ("http://[::1]:9/ping", "回环地址"),
+        ("http://[fc00::1]:9/ping", "IPv6 内网地址"),
+    ],
+)
+def test_pass_round_rejects_non_public_targets(data_root: Path, target: str, label: str) -> None:
+    # 逐类非公网地址同款拒绝（ADR 0017 类别表）：detail 只写类别文案
+    line = run_rejected_round(data_root, target)
+    assert line["event"] == "deadman.heartbeat"
+    assert line["result"] == "failed"
+    assert line["detail"] == f"目标地址被拒绝：{label}"
+
+
+@pytest.mark.parametrize(
+    ("target", "label"),
+    [
+        ("ftp://8.8.8.8/ping", "非 http(s) 地址"),
+        ("http://user:pass@8.8.8.8/ping", "地址带凭据段"),
+        ("http:///ping", "地址缺主机"),
+        ("http://8.8.8.8:notaport/ping", "端口非法"),
+    ],
+)
+def test_pass_round_rejects_malformed_shapes(data_root: Path, target: str, label: str) -> None:
+    # 形态非法同款拒绝且不建连：判定先于请求构造（ADR 0017）
+    line = run_rejected_round(data_root, target)
+    assert line["event"] == "deadman.heartbeat"
+    assert line["result"] == "failed"
+    assert line["detail"] == f"目标地址被拒绝：{label}"
+
+
+def test_malformed_target_records_deadman_error_without_connecting(data_root: Path) -> None:
+    # 判定自身抛错（畸形 IPv6）也不外抛：零请求，on_check_report 兜底落 deadman.error
+    line = run_rejected_round(data_root, "http://[::1")
+    assert line["event"] == "deadman.error"
 
 
 def test_without_url_makes_no_requests_and_no_lines(data_root: Path) -> None:

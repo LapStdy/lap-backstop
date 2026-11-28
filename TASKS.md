@@ -99,6 +99,6 @@
 - [ ] `OSError` 白名单不符的错误码归属：现被 environment 收口成 `E_ENV_UNREACHABLE`，是否改 `E_CONFIG`（117-SV 定夺项 4）。
 - [ ] `plugins_root` 覆盖部署下配置校验取不到覆盖值（117-SV 定夺项 2）。
 - [ ] 历史越界数据（`recovery_policy`、插件 config）不迁移不清洗，何时盘点由用户定（118-RB / 117-SV 定夺项）。
-- [ ] `core/hostops/deadman.py` 的 `notify.heartbeat_url` GET 出站未做目标地址校验（原 D-032 同根因，另一条出站面），另卡。
 - [ ] 工作区未提交的 8.3 短名修复（`scripts/check_artifacts.py`、`tests/unit/test_check_artifacts.py`）等用户决定是否提交。
 - [ ] 本夜新发现但未修的项全部记在 `DEBT.md` 的 D-040 至 D-043；三份猎手回执（`HANDOFF-card120-AT.md`、`HANDOFF-card127-AA.md`、`HANDOFF-card128-AT.md`）待逐条处置。
+- [ ] dead-man 心跳的默认 opener 跟随 3xx 重定向，与通知渠道「不跟随」不一致（ADR 0017 §2）：出站校验只判建连前目标地址，重定向落点不受校验，另卡对齐（卡166-DM）。
