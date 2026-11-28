@@ -1,4 +1,4 @@
-"""运行端点：列表、详情、叫停与证据文件（docs/03 端点表与 job_runs 字段表）。
+"""运行端点：列表、详情、叫停与证据文件（端点见 docs/04-契约-接口.md，job_runs 字段表见 docs/03）。
 
 状态迁移与事件写入复用 core/jobs 的 JobRunService；本层只做过滤解析与 JSON 形态。
 """
@@ -37,7 +37,7 @@ _CONTENT_TYPES: Final[Mapping[str, str]] = {
     ".zip": "application/zip",
 }
 DEFAULT_CONTENT_TYPE: Final = "application/octet-stream"
-# 410 是保留策略的结果，不产生错误码（docs/03），只带可读说明。
+# 410 是保留策略的结果，不产生错误码（docs/04-契约-接口.md），只带可读说明。
 EVIDENCE_GONE_MESSAGE: Final = "证据文件已按保留策略清理，记录仍可查询"
 
 
@@ -103,7 +103,7 @@ def get_evidence_file(ctx: RequestCtx) -> ApiResponse:
     """按证据 id 取回证据文件字节；只认本运行的证据，不跨运行泄露。
 
     记录不存在、不属于该运行或路径越界都按 E_NOT_FOUND 返回 404，不回显路径；
-    记录在而文件已被保留策略删除时返回 410 与可读说明（docs/03：不产生错误码）。
+    记录在而文件已被保留策略删除时返回 410 与可读说明（docs/04-契约-接口.md：不产生错误码）。
 
     Raises:
         ContractError: 运行或证据不存在，错误码 E_NOT_FOUND。

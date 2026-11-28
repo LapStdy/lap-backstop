@@ -1,6 +1,6 @@
 """错误码处置表：类别归属与默认恢复动作逐码断言。
 
-判据是 docs/12 单元测试「错误码用例」与 docs/03「错误处置」表：
+判据是 docs/12 单元测试「错误码用例」与 docs/04-契约-接口.md「错误处置」表：
 每个码按处置表断言类别与默认恢复动作；未归类的码按 system 处置；
 通知失败（E_NOTIFY）走渠道重试，不触发运行的恢复动作。
 """
@@ -13,7 +13,7 @@ import pytest
 
 from contracts import ErrorCategory, ErrorCode, RecoveryAction, category_of, default_recovery
 
-# docs/03「错误处置」表逐行：类别 → 默认恢复动作 → 归入本类的码。
+# docs/04-契约-接口.md「错误处置」表逐行：类别 → 默认恢复动作 → 归入本类的码。
 _CATEGORY_ROWS: Final[tuple[tuple[ErrorCategory, RecoveryAction, tuple[ErrorCode, ...]], ...]] = (
     (
         ErrorCategory.ENVIRONMENT,
@@ -70,7 +70,7 @@ _CATEGORY_ROWS: Final[tuple[tuple[ErrorCategory, RecoveryAction, tuple[ErrorCode
     ),
 )
 
-# docs/03：HTTP 专用码、插件基础码与流程终止码不在处置表内，未归类按 system 处置。
+# docs/04-契约-接口.md：HTTP 专用码、插件基础码与流程终止码不在处置表内，未归类按 system 处置。
 _UNCLASSIFIED: Final[tuple[ErrorCode, ...]] = (
     ErrorCode.BAD_REQUEST,
     ErrorCode.AUTH,

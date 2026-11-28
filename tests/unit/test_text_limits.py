@@ -1,4 +1,4 @@
-"""人读文本上限：单一定义点的常量与越界检查（docs/03 总则）。"""
+"""人读文本上限：单一定义点的常量与越界检查（docs/04-契约-接口.md HTTP 总则）。"""
 
 from __future__ import annotations
 

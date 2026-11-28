@@ -57,10 +57,10 @@
 ## 文档口径
 
 - [ ] P7 重命名与归档时同步核对代码注释与配置里的文档文件号引用（`contracts/context.py`、`config/defaults.toml`、`core/supervisor_leases.py` 等按文件名引用 docs/05、docs/09 的注释），统一为新编号与文件名。
+
 - [ ] P7 状态机指针同步：`docs/03-数据模型与接口.md:12`（「运行与环境的状态机见 [02]」）、`:47`（「state 取值与迁移见 [02] 状态机 JobRun」）、`:75`（「state 枚举见 [02] 状态机 Environment」）与 `docs/04-契约-接口.md:239`（「枚举见 [02] 状态机 JobRun」）四处仍把状态机指到 02；02 的 `## 状态机`（`docs/02-架构.md:79-81`）已只剩一句指针，表体与迁移条件在 [05 篇](docs/09-调度与作业语义.md) 的 `## 状态机` 节（131 行起：`### Environment` 133、`### JobRun` 149、`### 状态迁移` 166、`### Phase` 192、`### ResourceLease` 203）。改指 09 并核全仓无「见 02 状态机」类残留（156-F1）。
 - [ ] P7 散文状态枚举定口径：`docs/01-需求与边界.md:50`（P-205「leased → released」与 expiring 事务说明）、`:58`（P-301 JobRun 十二状态箭头链）、`docs/03-数据模型与接口.md:89`（resource_leases「state 只有 leased / released」与 free 口径）在需求/表结构篇复述状态名，与 [05 篇](docs/09-调度与作业语义.md) 状态表双写，改状态机要两处同步。若按「唯一清单」口径治理，P-301 链改指 09 状态机节；需求层是否允许散文复述需拍板（156-F3）。
 - [ ] P7 归档旧篇：旧 `docs/04-AI服务`、`docs/06-图形界面`、`docs/07-Android客户端`、`docs/08-宿主与运维`、`docs/10-工程宪法`、`docs/11-代码规约`、`docs/12-测试与质量门禁`、`docs/13-变更与演进`、`docs/14-开源与许可` 移入 `archive/docs-v2-<归档日>/` 后，同步改 `docs/00-总览与索引.md`（分类与地图）、`README.md` 文档地图（补 09/10/11 三篇）、`AGENTS.md` 阅读入口、`scripts/gate.py` docstring 的「docs/12」引用；`docs/05-插件与适配器`（新 06 篇）与 `docs/09-调度与作业语义`（新 05 篇）是在用篇、不归档。删旧文后红线会显著下降，按实测再下调 `docs/evidence/redlines.toml`。
-- [ ] 代码注释与文档引用同步：`core/api/notifications_api.py`、`notifications_store.py`、`hostops_api.py`、`runs_api.py`、`schedules_api.py`、`system_api.py`、`templates_api.py` 与 `tests/integration/test_api_*.py` 首行 docstring 仍写「docs/03 端点表／端点一览」，已失锚；下一张代码卡统一改指 `docs/_generated/endpoints.md` 或 04，并重跑 `gen_docs.py`。
 - [ ] 生成物换行：`gen_docs.py` 落盘 LF，`core.autocrlf=true` 检出 CRLF，重跑后 porcelain 现纯 EOL 型 M；若要天然干净，加 `.gitattributes`（`docs/_generated/** text eol=lf`）或调 autocrlf。
 - [ ] AI 端点接线：`POST /api/v1/advisor/suggest` 在 main 的 ROUTES 不存在（卡137/139 在途），08 行为-AI介入 现按「无端点」成文；卡139 合并时在 04-契约-接口 补端点并在 08 挂接。
 

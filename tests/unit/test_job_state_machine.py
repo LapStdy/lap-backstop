@@ -1,4 +1,4 @@
-"""JobRun 状态机与 docs/02 的 JobRun 迁移表逐条对应。"""
+"""JobRun 状态机与 docs/09-调度与作业语义.md 的 JobRun 迁移表逐条对应。"""
 
 from __future__ import annotations
 

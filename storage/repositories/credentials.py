@@ -90,7 +90,7 @@ def mask_null(
 def strip_keys(
     payload: Mapping[str, Any], schema: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """导出投影：命中键整键剔除（docs/03：凭据键不入包）。"""
+    """导出投影：命中键整键剔除（docs/04-契约-接口.md：凭据键不入包）。"""
     return _strip_mapping(payload, schema)
 
 

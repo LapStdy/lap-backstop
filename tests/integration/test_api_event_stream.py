@@ -1,4 +1,4 @@
-"""事件流生成器：注入旋钮下的心跳节拍（docs/03 SSE 心跳每 15 秒）。"""
+"""事件流生成器：注入旋钮下的心跳节拍（docs/04-契约-接口.md SSE 心跳每 15 秒）。"""
 
 from __future__ import annotations
 

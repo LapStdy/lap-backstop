@@ -22,7 +22,7 @@ TASK_CORE = "lap-backstop-core"
 TASK_WATCHDOG = "lap-backstop-watchdog"
 TASK_BACKUP = "lap-backstop-backup"
 TASK_EVIDENCE_MIRROR = "lap-backstop-evidence-mirror"
-# 注册结果的落点事件（docs/03 host.event 取值表）；serve 启动与本端点共用。
+# 注册结果的落点事件（docs/04-契约-接口.md host.event 取值表）；serve 启动与本端点共用。
 TASKS_REGISTERED_EVENT = "host.tasks_registered"
 
 # 注册清单：动作只依赖本命令行（docs/08 计划任务一节）。

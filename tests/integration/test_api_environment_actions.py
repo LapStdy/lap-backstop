@@ -1,4 +1,4 @@
-"""环境动作端点：手动预热与复位（docs/03 POST /environments/{id}/prepare、/reset）。"""
+"""环境动作端点：手动预热与复位（docs/04-契约-接口.md POST /environments/{id}/prepare、/reset）。"""
 
 from __future__ import annotations
 

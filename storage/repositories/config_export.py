@@ -2,8 +2,8 @@
 
 JSON 文件导出（storage.db.backup_retention）与 HTTP zip 导出（core.api.export_api）
 共用这一份收集器，两条路径的内容口径不会漂移；哪些键算凭据由
-storage.repositories.credentials 统一判定，命中键不出库门（docs/03：凭据键
-不入配置导出）。
+storage.repositories.credentials 统一判定，命中键不出库门
+（docs/04-契约-接口.md 资源与导出：凭据键不入配置导出）。
 """
 
 from __future__ import annotations

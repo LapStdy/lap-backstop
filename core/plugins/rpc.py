@@ -49,7 +49,7 @@ class ContextPayload:
 
 
 def plugin_event(name: str) -> EventType:
-    """插件只能写 PLUGIN_EVENTS 里的事件；其余事件由内核写（docs/03）。
+    """插件只能写 PLUGIN_EVENTS 里的事件；其余事件由内核写（docs/04-契约-接口.md）。
 
     Raises:
         WorkerPayloadError: 事件名不存在或不属于插件可写集合。
@@ -67,7 +67,7 @@ def check_plugin_payload(event: EventType, payload: Mapping[str, Any]) -> None:
     """校验插件事件载荷；run.signal 必须带非空 kind 与对象形态 payload。
 
     Raises:
-        WorkerPayloadError: 载荷不符合 docs/03 对 run.signal 的要求。
+        WorkerPayloadError: 载荷不符合 docs/04-契约-接口.md 对 run.signal 的要求。
     """
     if event is not EventType.RUN_SIGNAL:
         return

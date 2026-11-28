@@ -1,9 +1,10 @@
-"""调度端点：CRUD 与手动触发（docs/03 端点表、schedules 与 request_idempotency 字段表）。
+"""调度端点：CRUD 与手动触发（端点见 docs/04-契约-接口.md；schedules 与
+request_idempotency 字段表见 docs/03）。
 
 字段校验的规则：可选字段缺省取 config/defaults.toml 的 [scheduler] 基线；
 分钟数字段界为 0..525600（deadline 另有下限 1）、priority 界为 32 位有符号整型，
 越界按 E_BAD_REQUEST 拒绝；``window_minutes <= deadline_minutes`` 与 interval 的
-``preheat_minutes >= expr`` 违反按 E_CONFIG 拒绝（docs/03 保存校验）；带
+``preheat_minutes >= expr`` 违反按 E_CONFIG 拒绝（docs/04-契约-接口.md POST /schedules）；带
 Idempotency-Key 的新建以 key 决定 id，重复提交命中同一行不再新建。编辑
 kind/expr/at/timezone 时 next_run_at 一并置空，由扫描器按新配置重算（docs/09）。
 """

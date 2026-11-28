@@ -1,4 +1,4 @@
-"""系统端点：health、status 快照、settings 读写与环境/插件只读（docs/03 端点表）。"""
+"""系统端点：health、status 快照、settings 读写与环境/插件只读（docs/_generated/endpoints.md）。"""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def health(ctx: RequestCtx) -> ApiResponse:
 
 
 def get_status(ctx: RequestCtx) -> ApiResponse:
-    """当前运行、队列、环境状态与最近结论（docs/03 /status）。"""
+    """当前运行、队列、环境状态与最近结论（docs/04-契约-接口.md GET /status）。"""
     connection = ctx.connection
     return ApiResponse(
         status=200,
@@ -43,7 +43,7 @@ def get_status(ctx: RequestCtx) -> ApiResponse:
 
 
 def get_settings(ctx: RequestCtx) -> ApiResponse:
-    """全部配置项；凭据键只回键名、值为 null（docs/03：token 不回显）。"""
+    """全部配置项；凭据键只回键名、值为 null（docs/04-契约-接口.md：token 不回显）。"""
     settings = _mask_secret_values(store.all_settings(ctx.connection))
     return ApiResponse(status=200, payload={"settings": settings})
 
@@ -65,7 +65,7 @@ def put_settings(ctx: RequestCtx) -> ApiResponse:
 
     凭据键的 null 是 GET 遮蔽应答的占位，不是新值：客户端把 GET 结果原样
     PUT 回来时跳过这些键，避免把 null 落库清空 token 致全部请求 401。
-    监听三键取值越界整批拒绝，坏值不落库（docs/03 鉴权与网络）。
+    监听三键取值越界整批拒绝，坏值不落库（docs/04-契约-接口.md 鉴权与网络）。
     """
     if not isinstance(ctx.body, dict):
         raise ContractError(ErrorCode.BAD_REQUEST, "settings 请求体必须是 JSON 对象")

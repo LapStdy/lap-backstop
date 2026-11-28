@@ -1,4 +1,4 @@
-"""环境动作端点：手动预热与复位（docs/03 POST /environments/{id}/prepare、/reset）。
+"""环境动作端点：手动预热与复位（docs/04-契约-接口.md POST /environments/{id}/prepare、/reset）。
 
 动作经注入的内核实现同步执行，成功与插件报失败都返回 200 与最新环境行；
 环境不存在 404，动作未接入或状态不允许 409。

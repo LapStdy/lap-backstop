@@ -73,7 +73,9 @@ class VerdictJson(TypedDict):
 
 
 class RunSummaryJson(TypedDict):
-    """job_runs 一行的导出摘要形态：时间线与结论引用，不含事件流（docs/03 导出）。"""
+    """job_runs 一行的导出摘要形态：时间线与结论引用，不含事件流（导出条目口径
+    见 docs/04-契约-接口.md GET /export）。
+    """
 
     id: str
     template_id: str
@@ -101,7 +103,7 @@ def active_run_rows(connection: sqlite3.Connection) -> list[RunJson]:
 
 
 def queued_run_rows(connection: sqlite3.Connection) -> list[RunJson]:
-    """排队中的运行，按出队顺序（docs/03：priority 降序、时间升序）。"""
+    """排队中的运行，按出队顺序（docs/09-调度与作业语义.md：priority 降序、时间升序）。"""
     rows = connection.execute(
         f"SELECT {_RUN_COLUMNS} FROM job_runs WHERE state = 'queued' "
         "ORDER BY priority DESC, scheduled_at ASC, created_at ASC"
@@ -138,7 +140,7 @@ _RUN_COLUMNS = (
 
 @dataclass(frozen=True, slots=True)
 class RunFilters:
-    """GET /runs 的过滤条件；时间按 created_at 过滤（docs/03：状态、时间、模板）。"""
+    """GET /runs 的过滤条件；时间按 created_at 过滤（docs/04-契约-接口.md：状态、时间、模板）。"""
 
     state: str | None = None
     template_id: str | None = None

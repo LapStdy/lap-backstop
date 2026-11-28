@@ -86,7 +86,7 @@ class EnvironmentActionService:
 
         Raises:
             EnvironmentStateError: 等锁超时，说明另一个动作正在执行同一批环境；
-                按「环境忙」拒绝比让请求线程无限期挂着更符合 docs/03 的 409 口径。
+                按「环境忙」拒绝比让请求线程无限期挂着更符合 docs/04-契约-接口.md 的 409 口径。
         """
         if not self._lock.acquire(timeout=self._lock_timeout_seconds):
             raise EnvironmentStateError("环境动作正在执行，稍后再试")

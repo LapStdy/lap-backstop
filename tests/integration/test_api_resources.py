@@ -1,4 +1,4 @@
-"""资源与租约只读端点（docs/03 /resources、/resources/leases）。"""
+"""资源与租约只读端点（docs/04-契约-接口.md /resources、/resources/leases）。"""
 
 from __future__ import annotations
 

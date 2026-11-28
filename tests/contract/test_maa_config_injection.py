@@ -1,6 +1,6 @@
 """MAA 配置注入面的契约回归：game_package 与 adb 地址的 schema pattern 与 adb 参数白名单。
 
-docs/05 配置 schema 一节与 docs/03 PUT /plugins/{id}/config 的保存校验是第一道
+docs/05 配置 schema 一节与 docs/04-契约-接口.md PUT /plugins/{id}/config 的保存校验是第一道
 闸；emulator_host 构造 adb 参数前的字符白名单是 schema 被绕过时的第二道闸，
 两层对同一载荷都要给出拒绝。
 """

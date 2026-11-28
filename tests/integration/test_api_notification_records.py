@@ -1,4 +1,4 @@
-"""通知记录端点：字段、排序、过滤、截断、鉴权与只读（docs/03 GET /notifications）。"""
+"""通知记录端点：字段、排序、过滤、截断、鉴权与只读（docs/04-契约-接口.md GET /notifications）。"""
 
 from __future__ import annotations
 

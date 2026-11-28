@@ -1,6 +1,6 @@
 """宿主启动事件：校时结果、看门狗停手补报、自动登录自检、任务注册与插件装配结果的记录。
 
-事件按归属分 host.event 与 core.event 两个顶层类型（docs/03）；本模块只负责产生
+事件按归属分 host.event 与 core.event 两个顶层类型（docs/04-契约-接口.md）；本模块只负责产生
 与落库，单项失败是否阻断启动由调用方决定（docs/08）。
 """
 
@@ -84,7 +84,7 @@ def _record_events(
     at: datetime,
     event_type: EventType = EventType.HOST_EVENT,
 ) -> None:
-    """把全局事件落库；顶层类型随事件归属选 host.event 或 core.event（docs/03）。
+    """把全局事件落库；顶层类型随事件归属选 host.event 或 core.event（docs/04-契约-接口.md）。
 
     写不进说明库有故障，由调用方处置。
     """
@@ -100,7 +100,7 @@ def _record_plugin_events(
     *,
     at: datetime,
 ) -> None:
-    """装配结果落全局事件：成功与拒绝都留痕，排障时能看出加载了什么（docs/03）。"""
+    """装配结果落全局事件：成功与拒绝都留痕，排障时能看出加载了什么（docs/04-契约-接口.md）。"""
     log = EventLog(connection)
     for plugin_id in host.registry.plugin_ids():
         log.append_global(

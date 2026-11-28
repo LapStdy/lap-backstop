@@ -193,7 +193,7 @@ def record_finished(
     *,
     at: datetime,
 ) -> None:
-    """镜像完成写全局事件，detail 是各类计数（docs/03 host.event 表）。
+    """镜像完成写全局事件，detail 是各类计数（docs/04-契约-接口.md host.event 表）。
 
     Args:
         connection: 已打开的平台库连接。

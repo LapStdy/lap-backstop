@@ -2,7 +2,7 @@
 
 一次执行可复用的状态都装进 RunScope（run_scope.py）；这里只做组装，不做阶段
 判断。插件上下文的事件出口与证据写入经 core/plugins 与 core/events 的白名单
-校验（docs/05 插件边界、docs/03 事件）。
+校验（docs/05 插件边界、docs/04-契约-接口.md SSE 事件）。
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ class RunScopeFactory:
 
     def _emitter(self, run_id: str) -> Emit:
         def emit(event: str, payload: Mapping[str, Any]) -> None:
-            # 插件只能写 run.signal（docs/03）：与 worker 通道共用同一白名单校验。
+            # 插件只能写 run.signal（docs/04-契约-接口.md）：与 worker 通道共用同一白名单校验。
             checked = rpc.plugin_event(event)
             rpc.check_plugin_payload(checked, payload)
             self._events.append_run(

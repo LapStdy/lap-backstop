@@ -31,7 +31,7 @@ RUNNING_STATE = "Running"
 PROBE_TIMEOUT_SECONDS = 10.0
 _COMMAND_MISSING_EXIT = -1
 
-# host.event 的 event 字段取值（注册表见 docs/03）；事件名属主在本模块。
+# host.event 的 event 字段取值（注册表见 docs/04-契约-接口.md）；事件名属主在本模块。
 TAILSCALE_DOWN_EVENT = "host.tailscale_down"
 TAILSCALE_BIND_FAILED_EVENT = "host.tailscale_bind_failed"
 

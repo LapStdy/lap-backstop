@@ -1,7 +1,7 @@
-"""API 错误路径矩阵：缺参数、参数类型错、越界值与未知资源（docs/03 错误映射）。
+"""API 错误路径矩阵：缺参数、参数类型错、越界值与未知资源（docs/04-契约-接口.md 错误处置）。
 
 每条用例断言 HTTP 状态码与错误体结构：顶层只有 error，error 只有非空的
-code 与 message；错误码取 docs/03 的 E_ 集合，message 指出字段或资源。
+code 与 message；错误码取 docs/04-契约-接口.md 的 E_ 集合，message 指出字段或资源。
 """
 
 from __future__ import annotations

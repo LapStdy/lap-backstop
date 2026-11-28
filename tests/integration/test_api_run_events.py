@@ -1,4 +1,5 @@
-"""单运行 SSE 事件流：/api/v1/runs/{id}/events 的隔离、续传、reset 与错误口径（docs/03）。"""
+"""单运行 SSE 事件流：/api/v1/runs/{id}/events 的隔离、续传、reset 与错误口径
+（docs/04-契约-接口.md）。"""
 
 from __future__ import annotations
 

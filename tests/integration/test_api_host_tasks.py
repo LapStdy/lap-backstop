@@ -1,4 +1,5 @@
-"""重新注册计划任务端点：逐任务结果、事件落库与鉴权（docs/03 POST /host/tasks/register）。"""
+"""重新注册计划任务端点：逐任务结果、事件落库与鉴权
+（docs/04-契约-接口.md POST /host/tasks/register）。"""
 
 from __future__ import annotations
 

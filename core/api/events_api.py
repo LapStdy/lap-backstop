@@ -1,6 +1,6 @@
 """SSE 事件流：全局流 /api/v1/events 与单运行流 /api/v1/runs/{id}/events。
 
-docs/03 把事件分落两张表：运行事件 ``r:<run_id>:<seq>`` 在 run_events，全局
+docs/04-契约-接口.md 把事件分落两张表：运行事件 ``r:<run_id>:<seq>`` 在 run_events，全局
 事件 ``g:<seq>`` 在 events_global。全局流按 seq/落库序交付两表并集，单运行流
 只交付一个运行的 run_events 行，顺序各自严格。重连按 Last-Event-ID 锚点补缺
 失段，同刻已交付的事件会重发，客户端按 id 去重吸收；保留窗口盖不住锚点时发

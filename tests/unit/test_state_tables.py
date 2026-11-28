@@ -111,7 +111,7 @@ def test_column_count_mismatch_is_reported() -> None:
 
 
 def test_resource_lease_expiring_is_declared_transactional() -> None:
-    """docs/02 对 expiring 的口径与实现一致：回收事务内的瞬时值，库外不可观测。"""
+    """docs/09-调度与作业语义.md 对 expiring 的口径与实现一致：回收事务内的瞬时值，库外不可观测。"""
     rows = dict(resource_lease_states())
     assert set(rows) == {"free", "leased", "expiring", "released"}
     meaning = rows["expiring"]

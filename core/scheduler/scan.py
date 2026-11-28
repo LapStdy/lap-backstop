@@ -30,7 +30,7 @@ from storage.db.transaction import transaction
 from storage.repositories.job_runs import JobRunRecord, NewRun
 from storage.repositories.schedules import ScheduleRepository, ScheduleRow
 
-# docs/03 core.event 取值：调度行无法还原成调度语义，本轮跳过该行。
+# docs/04-契约-接口.md core.event 取值：调度行无法还原成调度语义，本轮跳过该行。
 ROW_INVALID_EVENT = "scheduler.row_invalid"
 # 隔离只捕数据形态错误；sqlite3.Error、OSError、断言与其余程序错误一律上抛。
 ROW_DATA_ERRORS: tuple[type[Exception], ...] = (TypeError, ValueError, OverflowError)

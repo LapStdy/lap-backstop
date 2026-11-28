@@ -295,7 +295,7 @@ def test_legacy_unbounded_policy_fails_with_config_error(
 def test_plugin_emit_of_kernel_event_fails_the_call(
     env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
 ) -> None:
-    """docs/03：插件只能写 run.signal；写内核事件时本次调用按 E_PLUGIN 失败。"""
+    """docs/04-契约-接口.md：插件只能写 run.signal；写内核事件时本次调用按 E_PLUGIN 失败。"""
 
     class KernelEventScript(FakeScriptAdapter):
         def launch(self, script: ScriptRef, ctx: RunContext) -> ScriptHandle:

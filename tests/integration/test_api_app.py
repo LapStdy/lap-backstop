@@ -1,4 +1,4 @@
-"""API 应用骨干：鉴权、路由 404、坏 JSON 400 与 health（docs/03 鉴权与错误码）。"""
+"""API 应用骨干：鉴权、路由 404、坏 JSON 400 与 health（docs/04-契约-接口.md 鉴权与错误码）。"""
 
 from __future__ import annotations
 

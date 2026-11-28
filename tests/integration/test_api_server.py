@@ -1,4 +1,4 @@
-"""独立 HTTP 服务：传输层行为与 settings 读写（docs/03 端点表）。"""
+"""独立 HTTP 服务：传输层行为与 settings 读写（docs/04-契约-接口.md HTTP 总则）。"""
 
 from __future__ import annotations
 

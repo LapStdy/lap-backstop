@@ -1,8 +1,8 @@
-"""导出端点：配置、模板、调度与运行摘要的 zip（docs/03 GET /export）。
+"""导出端点：配置、模板、调度与运行摘要的 zip（docs/04-契约-接口.md GET /export）。
 
 zip 在内存组装，不往数据目录写临时文件；条目内容与 JSON 文件导出共用
 同一收集器，口径不会漂移。凭据键不入包：settings 由收集器统一过滤，
-模板 config 按行 plugin_id 的 schema 判定后整键剔除（docs/03 备份口径）。
+模板 config 按行 plugin_id 的 schema 判定后整键剔除（docs/04-契约-接口.md 资源与导出）。
 """
 
 from __future__ import annotations
