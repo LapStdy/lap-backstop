@@ -6,4 +6,4 @@ test_cases = 2072
 maa_version = "6.22.0"
 doc_pages = 43
 adr_pages = 16
-gate_axes = 7
+gate_axes = 8
