@@ -171,27 +171,33 @@ def plan_missed(spec: ScheduleSpec, now: datetime) -> tuple[Occurrence, ...]:
     """按 ``catch_up`` 策略计算停机期间应补的运行。
 
     起点是持久化的 ``next_run_at``：它是停机前已算出、尚未执行的发生点。
+    枚举量随策略裁剪，不随停机时长增长（docs/09「错过与补跑」）：skip 不展开，
+    window 只展开窗口下界之后，run_once 只往回找最近一个发生点。
+
+    Raises:
+        ValueError: ``now`` 是 naive datetime。
     """
     if not spec.enabled or spec.next_run_at is None:
         return ()
     now_utc = _as_utc(now)
-    missed = occurrences_between(spec, spec.next_run_at, now_utc)
-    if not missed:
-        return ()
     if spec.catch_up is CatchUp.SKIP:
         return ()
     if spec.catch_up is CatchUp.RUN_ONCE:
-        return (Occurrence(scheduled_at=missed[-1]),)
+        moment = _latest_missed_moment(spec, spec.next_run_at, now_utc)
+        if moment is None:
+            return ()
+        return (Occurrence(scheduled_at=moment),)
     cutoff = now_utc - timedelta(minutes=spec.window_minutes)
-    in_window = tuple(moment for moment in missed if moment >= cutoff)
-    if not in_window:
+    # 展开起点抬高到窗口下界：停机再久，枚举量只随窗口长度走，不随停机时长走。
+    missed = occurrences_between(spec, max(spec.next_run_at, cutoff), now_utc)
+    if not missed:
         return ()
     if not spec.coalesce:
-        return tuple(Occurrence(scheduled_at=moment) for moment in in_window)
+        return tuple(Occurrence(scheduled_at=moment) for moment in missed)
     return (
         Occurrence(
-            scheduled_at=in_window[-1],
-            merged_scheduled_ats=in_window[:-1],
+            scheduled_at=missed[-1],
+            merged_scheduled_ats=missed[:-1],
         ),
     )
 
@@ -256,6 +262,70 @@ def _interval_parts(spec: ScheduleSpec) -> tuple[timedelta, datetime]:
     if spec.every_minutes is None or spec.created_at is None:
         raise ScheduleError("kind=interval 需要 every_minutes 与 created_at")
     return timedelta(minutes=spec.every_minutes), spec.created_at
+
+
+def _latest_missed_moment(
+    spec: ScheduleSpec,
+    next_run_at: datetime,
+    now_utc: datetime,
+) -> datetime | None:
+    """run_once 只找 ``[next_run_at, now]`` 内最近的一个发生点，不整段展开。
+
+    cron 从 now 所在本地日往回逐日扫，地平线与 next_occurrence 的
+    _NEXT_HORIZON 同源；interval 与 at 直接计算。找不到返回 None。
+    """
+    if spec.kind is ScheduleKind.AT:
+        moment = _as_utc(spec.at) if spec.at is not None else None
+        if moment is not None and next_run_at <= moment <= now_utc:
+            return moment
+        return None
+    if spec.kind is ScheduleKind.INTERVAL:
+        return _interval_latest_before(spec, next_run_at, now_utc)
+    return _cron_latest_before(spec, next_run_at, now_utc)
+
+
+def _interval_latest_before(
+    spec: ScheduleSpec,
+    next_run_at: datetime,
+    now_utc: datetime,
+) -> datetime | None:
+    """锚点网格上 <= now 的最近点；早于 next_run_at 说明区间内无发生点。"""
+    every, anchor = _interval_parts(spec)
+    if now_utc < anchor:
+        return None
+    moment = anchor + (now_utc - anchor) // every * every
+    return moment if moment >= next_run_at else None
+
+
+def _cron_latest_before(
+    spec: ScheduleSpec,
+    next_run_at: datetime,
+    now_utc: datetime,
+) -> datetime | None:
+    """从 now 所在本地日往回逐日扫，返回最近一个区间内发生点；找不到返回 None。
+
+    回看下界取 next_run_at 所在本地日与回看地平线（_NEXT_HORIZON，与
+    next_occurrence 同源）的较晚者，长跳不展开整段停机区间。
+    """
+    if spec.expr is None:
+        return None
+    timezone = ZoneInfo(spec.timezone)
+    cron = parse_cron(spec.expr)
+    day = now_utc.astimezone(timezone).date()
+    floor_day = max(
+        next_run_at.astimezone(timezone).date(),
+        (now_utc - _NEXT_HORIZON).astimezone(timezone).date(),
+    )
+    while day >= floor_day:
+        moments = [
+            moment
+            for moment in _day_occurrences(cron, day, timezone)
+            if next_run_at <= moment <= now_utc
+        ]
+        if moments:
+            return moments[-1]
+        day -= _ONE_DAY
+    return None
 
 
 def _day_occurrences(cron: CronSpec, day: date, timezone: ZoneInfo) -> list[datetime]:
