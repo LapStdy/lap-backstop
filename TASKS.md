@@ -57,7 +57,8 @@
 
 ## 文档口径
 
-- [ ] 代码注释与文档文件号引用同步：只带编号的引用实测 226 处（口径：`docs/NN` 后不接数字或连字符，core/、storage/、contracts/、plugins/、scripts/、config/、tests/ 内 *.py/*.toml/*.json；docs/08 141、docs/11 43、docs/04 19、docs/12 10、docs/06 5、docs/13 5、docs/07 2、docs/10 1），归档后 docs/06、docs/10 悬空、其余错指同号新篇，需统一改指新文件名，另卡；按文件名引用 docs/05、docs/09 的注释（contracts/context.py、config/defaults.toml、core/supervisor_leases.py 等）一并统一。
+- [ ] 代码注释与文档文件号引用同步：归档后受影响的裸编号引用共 226 处（口径：`docs/NN` 后不接数字或连字符，范围 core/、storage/、contracts/、plugins/、scripts/、config/、tests/ 内 *.py/*.toml/*.json）：归档后悬空（docs/06 5、docs/10 1、docs/11 43）或错指同号新篇（docs/04 19、docs/07 2、docs/08 141、docs/12 10、docs/13 5），需统一改指新文件名，另卡；同号同义不受影响的 173 处（docs/01 2、docs/02 13、docs/03 41、docs/05 56、docs/09 61）不在本条范围。按文件名引用 docs/05、docs/09 的注释（contracts/context.py、config/defaults.toml、core/supervisor_leases.py 等）一并统一。
+- [ ] README「文档地图」补 15 · 方向候选 行：`docs/00-总览与索引.md` 的映射表已含该篇（12 行），README 地图 11 行缺 15；AGENTS.md:74 已引用 docs/15，真源页应补齐（AUDIT-160 F2）。
 
 - [ ] P7 状态机指针同步：`docs/03-数据模型与接口.md:12`（「运行与环境的状态机见 [02]」）、`:47`（「state 取值与迁移见 [02] 状态机 JobRun」）、`:75`（「state 枚举见 [02] 状态机 Environment」）与 `docs/04-契约-接口.md:239`（「枚举见 [02] 状态机 JobRun」）四处仍把状态机指到 02；02 的 `## 状态机`（`docs/02-架构.md:79-81`）已只剩一句指针，表体与迁移条件在 [05 篇](docs/09-调度与作业语义.md) 的 `## 状态机` 节（131 行起：`### Environment` 133、`### JobRun` 149、`### 状态迁移` 166、`### Phase` 192、`### ResourceLease` 203）。改指 09 并核全仓无「见 02 状态机」类残留（156-F1）。
 - [ ] P7 散文状态枚举定口径：`docs/01-需求与边界.md:50`（P-205「leased → released」与 expiring 事务说明）、`:58`（P-301 JobRun 十二状态箭头链）、`docs/03-数据模型与接口.md:89`（resource_leases「state 只有 leased / released」与 free 口径）在需求/表结构篇复述状态名，与 [05 篇](docs/09-调度与作业语义.md) 状态表双写，改状态机要两处同步。若按「唯一清单」口径治理，P-301 链改指 09 状态机节；需求层是否允许散文复述需拍板（156-F3）。
