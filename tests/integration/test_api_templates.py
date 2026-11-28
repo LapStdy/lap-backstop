@@ -12,6 +12,7 @@ from uuid import UUID
 
 import pytest
 
+from core.api import registry_store
 from core.api.app import ApiApp
 from core.api.store import TOKEN_KEY, put_settings
 from core.api.wire import ApiRequest, ApiResponse
@@ -373,3 +374,121 @@ def test_delete_rejects_template_referenced_by_schedule(app: ApiApp) -> None:
     response = call(app, "DELETE", f"/api/v1/job-templates/{template_id}")
     assert response.status == 409
     assert error_code_of(response) == "E_CONFLICT"
+
+
+PACKAGE_OK_SCHEMA = {
+    "type": "object",
+    "required": ["stage"],
+    "properties": {"stage": {"type": "string"}, "secret_ok": {"type": "string", "writeOnly": True}},
+}
+# 包外 schema 带 writeOnly 键：读到就会遮蔽 canary_outside；必填键读到就会拒缺键 config
+OUTSIDE_SCHEMA = {
+    "type": "object",
+    "required": ["outside_key"],
+    "properties": {"canary_outside": {"type": "string", "writeOnly": True}},
+}
+
+
+@pytest.fixture
+def data_app(tmp_path: Path) -> Iterator[ApiApp]:
+    """库放 data/ 下，让插件根落在 tmp_path/plugins（docs/08 路径布局）。"""
+    database = tmp_path / "data" / "state.db"
+    connection = open_database(database)
+    try:
+        migrate(connection)
+        put_settings(connection, {TOKEN_KEY: TOKEN}, at=NOW)
+    finally:
+        connection.close()
+    yield ApiApp(database, clock=VirtualClock(NOW))
+
+
+def plant_schemas(tmp_path: Path) -> None:
+    """P/plugins/ok 放合法包内 schema；P/ 与 P/plugins/a/b 各放带必填键的痕迹 schema。"""
+    package = tmp_path / "plugins" / "ok"
+    package.mkdir(parents=True)
+    (package / "config.schema.json").write_text(json.dumps(PACKAGE_OK_SCHEMA), encoding="utf-8")
+    (tmp_path / "config.schema.json").write_text(json.dumps(OUTSIDE_SCHEMA), encoding="utf-8")
+    nested = tmp_path / "plugins" / "a" / "b"
+    nested.mkdir(parents=True)
+    (nested / "config.schema.json").write_text(
+        json.dumps({"type": "object", "required": ["nested_key"]}), encoding="utf-8"
+    )
+
+
+def stored_config(database: Path, template_id: str) -> dict[str, Any]:
+    """直查 job_templates.config 列：除应答外，库内容也不得带包外 schema 的痕迹。"""
+    connection = open_database(database)
+    try:
+        row = connection.execute(
+            "SELECT config FROM job_templates WHERE id = ?", (template_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    return json.loads(str(row[0]))
+
+
+def test_create_with_parent_ref_plugin_id_ignores_outside_schema(
+    data_app: ApiApp, tmp_path: Path
+) -> None:
+    """plugin_id 为 `..`：包外 schema 不参与校验与遮蔽，模板照常 201 落库、读取无 500。"""
+    plant_schemas(tmp_path)
+    body = {**MINIMAL, "plugin_id": "..", "config": {"canary_outside": "OUT"}}
+    created = call(data_app, "POST", "/api/v1/job-templates", CallOptions(body=body))
+    assert created.status == 201
+    template = body_of(created)["job_template"]
+    assert template["config"] == {"canary_outside": "OUT"}, "包外 schema 的 writeOnly 不得参与遮蔽"
+    template_id = str(template["id"])
+    detail = call(data_app, "GET", f"/api/v1/job-templates/{template_id}")
+    assert detail.status == 200
+    assert body_of(detail)["job_template"]["config"] == {"canary_outside": "OUT"}
+    assert stored_config(tmp_path / "data" / "state.db", template_id) == {"canary_outside": "OUT"}
+
+
+@pytest.mark.parametrize("plugin_id", ["..", "a/b"], ids=["parent-ref", "multi-segment"])
+def test_put_with_illegal_plugin_id_skips_package_schema(
+    data_app: ApiApp, tmp_path: Path, plugin_id: str
+) -> None:
+    """plugin_id 为 `..`/`a/b`：非法 id 不按包外或嵌套目录 schema 校验，更新照常 200。"""
+    plant_schemas(tmp_path)
+    created = call(data_app, "POST", "/api/v1/job-templates", CallOptions(body=MINIMAL))
+    template_id = str(body_of(created)["job_template"]["id"])
+    config = {"canary_outside": "OUT"} if plugin_id == ".." else {}
+    updated = call(
+        data_app,
+        "PUT",
+        f"/api/v1/job-templates/{template_id}",
+        CallOptions(body={"plugin_id": plugin_id, "config": config}),
+    )
+    assert updated.status == 200
+    assert body_of(updated)["job_template"]["config"] == config
+
+
+def test_config_schema_only_reads_single_segment_package_dirs(tmp_path: Path) -> None:
+    """config_schema：合法 id 返回包内 schema；`..`、`./x`、`a/b`、盘符限定名按缺失返回 None。"""
+    plant_schemas(tmp_path)
+    connection = open_database(tmp_path / "data" / "state.db")
+    try:
+        migrate(connection)
+        root = tmp_path / "plugins"
+        assert registry_store.config_schema(connection, "ok", root) == PACKAGE_OK_SCHEMA
+        for illegal in ("..", ".", "./x", "a/b", "", "C:pkg"):
+            assert registry_store.config_schema(connection, illegal, root) is None, (
+                f"非法 plugin_id {illegal!r} 读到了 schema"
+            )
+    finally:
+        connection.close()
+
+
+def test_create_validates_against_legal_package_schema(data_app: ApiApp, tmp_path: Path) -> None:
+    """合法单段 id 行为不变：config 按包内 schema 校验，凭据键按包内 schema 遮蔽。"""
+    plant_schemas(tmp_path)
+    bad_body = {**MINIMAL, "plugin_id": "ok", "config": {}}
+    bad = call(data_app, "POST", "/api/v1/job-templates", CallOptions(body=bad_body))
+    assert bad.status == 400
+    assert error_code_of(bad) == "E_CONFIG"
+    assert error_message_of(bad).startswith("配置校验失败")
+    good_body = {**MINIMAL, "plugin_id": "ok", "config": {"stage": "1-7", "secret_ok": "S"}}
+    good = call(data_app, "POST", "/api/v1/job-templates", CallOptions(body=good_body))
+    assert good.status == 201
+    assert body_of(good)["job_template"]["config"] == {"stage": "1-7", "secret_ok": None}
