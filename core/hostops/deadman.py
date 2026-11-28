@@ -25,6 +25,7 @@ from core.api.store import all_settings
 from core.hostops import watchdog
 from core.hostops.doctor import DATABASE_FILENAME
 from core.notify.config import NotifyConfig
+from core.notify.egress import CATEGORY_LABELS, reject_reason
 from core.notify.selftest import (
     build_kernel_delivery_context,
     deliver_test_notification,
@@ -147,8 +148,26 @@ def _heartbeat_url(settings: Mapping[str, Any]) -> str | None:
 
 
 def _ping_round(url: str, *, data_root: Path, inputs: DeadmanInputs) -> None:
-    """发一次心跳并把结果落日志；网络故障不外抛（docs/08 异常不得影响主循环）。"""
+    """发一次心跳并把结果落日志；网络故障不外抛（docs/08 异常不得影响主循环）。
+
+    出站目标先过公网判定（ADR 0017，与通知渠道同款）：被拒地址不构造请求、
+    不发起连接，按既有失败形态落 failed，detail 只写类别文案；判定自身抛错
+    由 on_check_report 兜底落 deadman.error。
+    """
     at = inputs.clock.utc_now()
+    reject_category = reject_reason(url)
+    if reject_category is not None:
+        _record(
+            data_root,
+            at,
+            {
+                "event": _PING_EVENT,
+                "url": redacted_url(url),
+                "result": "failed",
+                "detail": f"目标地址被拒绝：{CATEGORY_LABELS.get(reject_category, '地址类别受限')}",
+            },
+        )
+        return
     try:
         inputs.transport(urllib.request.Request(url, method="GET"), _HEARTBEAT_TIMEOUT_SECONDS)
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
