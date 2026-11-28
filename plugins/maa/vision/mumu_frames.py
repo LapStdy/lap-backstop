@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from contracts import EventType
 from plugins.maa.vision.frames import Frame, FrameOrigin
 from plugins.maa.vision.judge import vision_modules
 
@@ -32,7 +33,7 @@ LIBRARY_NAME = "external_renderer_ipc.dll"
 CANDIDATE_SUBDIRS = ("nx_device/15.0/shell/sdk", "nx_device/12.0/shell/sdk", "shell/sdk")
 DEFAULT_DISPLAY_PACKAGE = b"default"
 DEFAULT_CAPTURE_TIMEOUT_MS = 5000
-FRAME_TIMEOUT_EVENT = "maa.frame.timeout"
+FRAME_TIMEOUT_KIND = "maa.frame.timeout"
 _CHANNELS = 4
 _MS_PER_SECOND = 1000.0
 
@@ -132,10 +133,15 @@ class NemuIpc:
             done.set()
 
     def _emit_timeout(self, elapsed_ms: float) -> None:
-        """超时收口记一条事件，载荷带通道与整数耗时；未注入写入口时静默。"""
+        """超时收口经 run.signal 记一条 kind=maa.frame.timeout 的信号；未注入写入口时静默。
+
+        事件名走插件白名单（PLUGIN_EVENTS 只认 run.signal）：以超时名直发会被 worker
+        当载荷错误拒收，本次调用折成内部错误，事件本身也落不了库。
+        """
         if self._logger is None:
             return
-        self._logger(FRAME_TIMEOUT_EVENT, {"channel": "native", "elapsed_ms": int(elapsed_ms)})
+        body = {"channel": "native", "elapsed_ms": int(elapsed_ms)}
+        self._logger(EventType.RUN_SIGNAL.value, {"kind": FRAME_TIMEOUT_KIND, "payload": body})
 
     def close(self) -> None:
         """断开连接；重复调用安全。"""

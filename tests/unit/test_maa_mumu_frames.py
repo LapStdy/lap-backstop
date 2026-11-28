@@ -28,7 +28,8 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _TIMEOUT_MS = 400
 _TIMEOUT_BOUND_SECONDS = 0.6
 _BLOCK_LIMIT_SECONDS = 5.0
-_FRAME_TIMEOUT_EVENT = "maa.frame.timeout"
+_SIGNAL_EVENT = "run.signal"
+_FRAME_TIMEOUT_KIND = "maa.frame.timeout"
 
 
 class _FakeRenderer:
@@ -242,7 +243,7 @@ def test_capture_recovers_after_timeout(tmp_path: Path) -> None:
 
 
 def test_timeout_writes_single_event_with_elapsed(tmp_path: Path) -> None:
-    """超时收口经写入口记恰好一条 maa.frame.timeout：载荷带通道与整数耗时。"""
+    """超时收口经写入口记恰好一条 run.signal：kind=maa.frame.timeout，载荷带通道与整数耗时。"""
     library = _BlockingLib()
     sink = _EventSink()
     ipc = _ipc_with(tmp_path, library, sink)
@@ -252,9 +253,12 @@ def test_timeout_writes_single_event_with_elapsed(tmp_path: Path) -> None:
         library.release.set()
     assert len(sink.received) == 1
     event, payload = sink.received[0]
-    assert event == _FRAME_TIMEOUT_EVENT
-    assert payload["channel"] == "native"
-    assert isinstance(payload["elapsed_ms"], int)
+    assert event == _SIGNAL_EVENT
+    assert payload["kind"] == _FRAME_TIMEOUT_KIND
+    body = payload["payload"]
+    assert isinstance(body, dict)
+    assert body["channel"] == "native"
+    assert isinstance(body["elapsed_ms"], int)
     refusing = _ipc_with(tmp_path, _RefusingLib(), sink)
     assert refusing.capture() is None
     assert len(sink.received) == 1
