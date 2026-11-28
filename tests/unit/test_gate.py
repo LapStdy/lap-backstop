@@ -1,7 +1,8 @@
-"""gate 命令清单用例：契约检查并入统一门禁。
+"""gate 命令清单用例：契约检查与生成物一致性并入统一门禁。
 
-判据是 docs/12 门禁一节的命令清单：七条命令按文档给出的顺序合并进
-commands()，其中 check_contracts 检查 docs 对契约的重复定义，排在
+判据是 docs/13 门禁一节的命令清单：八条命令按文档给出的顺序合并进
+commands()，其中 check_contracts 检查 docs 对契约的重复定义、gen_docs
+--check 检查 docs/_generated 生成物与代码事实一致，两者都排在
 check_artifacts 之前；命令里出现的仓库脚本必须真实存在，路径笔误会让
 本地与 CI 跑出两套口径。
 """
@@ -30,11 +31,33 @@ def _load_gate() -> Any:
 gate = _load_gate()
 
 CONTRACT_CHECK = [sys.executable, "scripts/check_contracts.py"]
+GEN_DOCS_CHECK = [sys.executable, "scripts/gen_docs.py", "--check"]
+GEN_DOCS_WRITE = [sys.executable, "scripts/gen_docs.py"]
 ARTIFACT_CHECK = [sys.executable, "scripts/check_artifacts.py", "."]
 
 
-def test_commands_run_seven_checks() -> None:
-    assert len(gate.commands()) == 7
+def test_commands_run_eight_checks() -> None:
+    assert len(gate.commands()) == 8
+
+
+def test_gendocs_check_runs_before_artifact_check() -> None:
+    commands = gate.commands()
+    assert GEN_DOCS_CHECK in commands
+    assert commands.index(CONTRACT_CHECK) < commands.index(GEN_DOCS_CHECK)
+    assert commands.index(GEN_DOCS_CHECK) < commands.index(ARTIFACT_CHECK)
+
+
+def test_docs_mode_includes_gendocs_check() -> None:
+    plan = gate.axes(_selection("docs"))
+    assert tuple(GEN_DOCS_CHECK) in plan.commands
+    joined = [" ".join(command) for command in plan.commands]
+    assert not any("ruff" in command or "mypy" in command for command in joined)
+    assert all("gen_docs" not in item for item in plan.skipped)
+
+
+def test_gendocs_check_axis_does_not_write() -> None:
+    assert GEN_DOCS_CHECK in gate.commands()
+    assert GEN_DOCS_WRITE not in gate.commands()
 
 
 def test_contract_check_runs_before_artifact_check() -> None:
@@ -65,7 +88,7 @@ def _selection(mode: str, tests: tuple[str, ...] = ()) -> object:
     return gate._selection.Selection(mode, "用例构造", tests)
 
 
-def test_full_mode_plan_runs_all_seven_axes() -> None:
+def test_full_mode_plan_runs_all_eight_axes() -> None:
     plan = gate.axes(_selection("full"))
     assert plan.mode == "full"
     assert [list(command) for command in plan.commands] == gate.commands()
@@ -76,10 +99,12 @@ def test_docs_mode_plan_skips_static_axes_and_runs_doc_checks() -> None:
     doc_tests = ("tests/contract/test_api_docs.py", "tests/unit/test_requirement_trace.py")
     plan = gate.axes(_selection("docs", doc_tests))
     assert plan.mode == "docs"
-    assert len(plan.commands) == 3
+    assert len(plan.commands) == 4
     assert plan.commands[0] == (sys.executable, "-m", "pytest", "-q", *doc_tests)
     assert tuple(CONTRACT_CHECK) in plan.commands
-    assert plan.commands.index(tuple(CONTRACT_CHECK)) < plan.commands.index(tuple(ARTIFACT_CHECK))
+    assert tuple(GEN_DOCS_CHECK) in plan.commands
+    assert plan.commands.index(tuple(CONTRACT_CHECK)) < plan.commands.index(tuple(GEN_DOCS_CHECK))
+    assert plan.commands.index(tuple(GEN_DOCS_CHECK)) < plan.commands.index(tuple(ARTIFACT_CHECK))
     assert any("mypy" in item for item in plan.skipped)
 
 
@@ -87,7 +112,7 @@ def test_affected_mode_plan_passes_selected_tests_to_pytest() -> None:
     selected = ("tests/unit/test_clock.py", "tests/unit/test_structure_limits.py")
     plan = gate.axes(_selection("affected", selected))
     assert plan.mode == "affected"
-    assert len(plan.commands) == 7
+    assert len(plan.commands) == 8
     pytest_axis = plan.commands[3]
     assert pytest_axis[-2:] == selected
     assert "pytest 未选中的用例" in plan.skipped
