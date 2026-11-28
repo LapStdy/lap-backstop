@@ -99,8 +99,8 @@ def config_schema(
     """插件配置 schema：包内 config.schema.json 为准，缺失时回退登记行。
 
     生产库的 plugins 表没有登记写入，包文件是常态来源；登记行只是插件不在
-    包目录时的兜底。包文件读不到或 JSON 损坏都按缺失处理，两处都没有返回
-    None，调用方跳过校验、保持旧行为。
+    包目录时的兜底。plugin_id 不是单段目录名、包文件读不到或 JSON 损坏都按
+    缺失处理，两处都没有返回 None，调用方跳过校验、保持旧行为。
     """
     package = _package_schema(plugins_root, plugin_id)
     if package is not None:
@@ -109,8 +109,28 @@ def config_schema(
     return None if row is None else row["config_schema"]
 
 
+# 盘符限定符（如 C:x）在路径拼接时会脱离插件根，与分隔符一并挡在包目录名之外
+_DIR_NAME_MARKERS = ("/", "\\", "\0", ":")
+
+
+def _is_package_dir_name(plugin_id: str) -> bool:
+    """plugin_id 是否够格当包目录名：单段、非空、不是 `.`/`..`。
+
+    plugin_id 来自请求体与 URL 路径，未经 manifest 校验；多段、含 `..` 或
+    盘符的值拼出的读取路径会越出插件根或落进非包目录。首尾空白先剥掉再判，
+    防 Windows 把 `.. ` 归一成 `..`；不合法一律按「包内 schema 缺失」处理，
+    走登记行兜底。
+    """
+    name = plugin_id.strip()
+    if not name or name in (".", ".."):
+        return False
+    return not any(marker in name for marker in _DIR_NAME_MARKERS)
+
+
 def _package_schema(plugins_root: Path, plugin_id: str) -> Mapping[str, Any] | None:
-    """读包内 schema 文件；损坏的 JSON 按 schema 缺失处理，保存不因宿主文件故障中断。"""
+    """读包内 schema 文件；非法目录名与损坏 JSON 都按 schema 缺失处理，保存不因宿主文件故障中断。"""
+    if not _is_package_dir_name(plugin_id):
+        return None
     path = plugins_root / plugin_id / "config.schema.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
