@@ -1,4 +1,4 @@
-"""作业模板端点：CRUD（docs/03 端点表与 job_templates 字段表）。
+"""作业模板端点：CRUD（端点见 docs/04-契约-接口.md，job_templates 字段表见 docs/03）。
 
 config 的结构由 plugin_id 对应的插件 schema 决定，保存前按该 schema 校验
 声明字段、未声明字段原样保存；recovery_policy 是内核定义的恢复预算，保存前

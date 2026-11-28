@@ -25,7 +25,7 @@ DISK_WARN_BYTES = 5 * 1024**3
 DISK_GUARD_BYTES = 2 * 1024**3
 DISK_CRITICAL_BYTES = 500 * 1024**2
 
-# 停机收尾与用户取消共用 run.interrupted，靠 reason 区分（docs/03、docs/08）。
+# 停机收尾与用户取消共用 run.interrupted，靠 reason 区分（docs/04-契约-接口.md、docs/08）。
 SHUTDOWN_REASON = "shutdown"
 
 

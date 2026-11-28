@@ -197,7 +197,7 @@ def test_cancel_during_cleanup_records_cancelled_after_one_cleanup(
 ) -> None:
     """docs/09「cleaning 阶段取消：等 cleanup 完成，再记 cancelled」。
 
-    docs/02 允许 cleaning → cancelled；cleanup 只执行一次，取消不再触发一轮收尾。
+    docs/09-调度与作业语义.md 允许 cleaning → cancelled；cleanup 只执行一次，取消不再触发一轮收尾。
     """
     connection, clock, runs, data_root = env
     run_id = prepare_run(connection, runs, "instant")

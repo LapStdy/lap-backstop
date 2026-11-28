@@ -1,4 +1,4 @@
-"""导出端点：zip 条目、密钥不入包、文件名与错误口径（docs/03 GET /export）。"""
+"""导出端点：zip 条目、密钥不入包、文件名与错误口径（docs/04-契约-接口.md GET /export）。"""
 
 from __future__ import annotations
 
@@ -223,7 +223,7 @@ def test_export_twice_returns_valid_zips(app: ApiApp) -> None:
 
     assert first.status == 200 and second.status == 200
     # 压缩字节与 zip 元数据（条目时间戳）随导出时刻变化，不代表导出内容；
-    # 两次导出各是合法 zip、条目名与解压后的内容一致即等价（docs/03 备份口径）。
+    # 两次导出各是合法 zip、条目名与解压后的内容一致即等价（docs/04-契约-接口.md 资源与导出）。
     first_entries = _zip_entries(first, "第一次")
     second_entries = _zip_entries(second, "第二次")
     only_first = sorted(set(first_entries) - set(second_entries))

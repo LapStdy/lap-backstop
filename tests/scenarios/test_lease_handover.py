@@ -205,7 +205,7 @@ def test_recovery_retry_with_busy_lease_stays_queued_until_deadline(
 ) -> None:
     """docs/09「资源租约·过期」：重新申请时租约仍被占用只继续排队。
 
-    docs/02 的 queued 行只允许因截止时间迁入 failed，因此这里钉住
+    docs/09-调度与作业语义.md 的 queued 行只允许因截止时间迁入 failed，因此这里钉住
     「继续排队 → 截止时间以 E_DEADLINE 收尾」，而不是立刻记 E_RESOURCE_LEASE_LOST。
     """
     connection, clock, runs, data_root = env

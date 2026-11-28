@@ -44,7 +44,7 @@ def notification_rows(
     """按过滤条件取通知记录，sent_at 新的在前。
 
     无 sent_at 的行（pending、failed）没有可排序的完成时刻，排在已发送之后；
-    同一刻由 id 倒序兜底，保证顺序稳定（docs/03 端点表）。
+    同一刻由 id 倒序兜底，保证顺序稳定（docs/04-契约-接口.md GET /notifications）。
     """
     clauses: list[str] = []
     params: list[object] = []

@@ -153,7 +153,7 @@ def test_prepare_environment_moves_unknown_to_ready(
 def test_reset_environment_stays_booting_until_probe(
     supervisor_env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
 ) -> None:
-    """docs/02：reset 复位成功后不直接 ready，等下一次探针确认。"""
+    """docs/09-调度与作业语义.md：reset 复位成功后不直接 ready，等下一次探针确认。"""
     connection, clock, _runs, data_root = supervisor_env
     provider = FakeEnvironmentProvider()
     registry = PluginRegistry()

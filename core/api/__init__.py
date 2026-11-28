@@ -1,4 +1,4 @@
-"""HTTP API 层：docs/03 端点的独立服务、鉴权与 JSON 线格式。"""
+"""HTTP API 层：docs/04-契约-接口.md 端点的独立服务、鉴权与 JSON 线格式。"""
 
 from __future__ import annotations
 

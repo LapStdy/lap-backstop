@@ -1,6 +1,6 @@
 """事件注册表：事件类型、作用域与载荷形状。
 
-唯一真源是 docs/03 的 SSE 事件一节；内核与客户端都按本模块的取值收发。
+唯一真源是 docs/04-契约-接口.md 的 SSE 事件一节；内核与客户端都按本模块的取值收发。
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ RUN_SCOPED_EVENTS: Final[frozenset[EventType]] = frozenset(
 
 GLOBAL_EVENTS: Final[frozenset[EventType]] = frozenset(EventType) - RUN_SCOPED_EVENTS
 
-# 插件经 RunContext.emit 只能写这些事件；内核生命周期事件一律由内核写（docs/03）。
+# 插件经 RunContext.emit 只能写这些事件；内核生命周期事件一律由内核写（docs/04-契约-接口.md）。
 PLUGIN_EVENTS: Final[frozenset[EventType]] = frozenset({EventType.RUN_SIGNAL})
 
 RUN_EVENT_ID_PREFIX: Final[str] = "r"

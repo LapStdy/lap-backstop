@@ -1,4 +1,4 @@
-"""宿主端点：重新注册计划任务与请求排水停机（docs/03 端点一览）。
+"""宿主端点：重新注册计划任务与请求排水停机（docs/_generated/endpoints.md）。
 
 注册动作与 serve 启动路径共用同一实现与汇总口径；结果写成全局事件
 ``host.event``（event=host.tasks_registered），逐任务结果结构化返回。

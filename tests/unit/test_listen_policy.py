@@ -1,4 +1,5 @@
-"""监听配置取值域：api.host / api.port / api.remote_enabled 的判定与文案（docs/03 鉴权与网络）。"""
+"""监听配置取值域：api.host / api.port / api.remote_enabled 的判定与文案
+（docs/04-契约-接口.md 鉴权与网络）。"""
 
 from __future__ import annotations
 

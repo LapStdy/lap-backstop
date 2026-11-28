@@ -1,6 +1,6 @@
 """HTTP 线格式：请求/响应值对象、JSON 编解码、错误响应与内容 ETag。
 
-docs/03 的 HTTP 约定在这里落成字节：JSON 字段 snake_case、错误体带错误码、
+docs/04-契约-接口.md 的 HTTP 约定在这里落成字节：JSON 字段 snake_case、错误体带错误码、
 ETag 由资源内容决定而不是由时间精度决定。
 """
 
@@ -98,7 +98,7 @@ def encode_json(payload: object) -> bytes:
 
 
 def error_response(code: ErrorCode, message: str) -> ApiResponse:
-    """按 docs/03 的错误体与 HTTP 状态映射构造应答。"""
+    """按 docs/04-契约-接口.md 的错误体与 HTTP 状态映射构造应答。"""
     return ApiResponse(
         status=http_status(code),
         payload={"error": {"code": code.value, "message": message}},

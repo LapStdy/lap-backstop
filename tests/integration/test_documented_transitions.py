@@ -1,4 +1,4 @@
-"""docs/02 迁移表里每条被拒绝的边：状态不变、抛领域异常、写 run.state.changed。"""
+"""docs/09-调度与作业语义.md 迁移表里每条被拒绝的边：状态不变、抛领域异常、写 run.state.changed。"""
 
 from __future__ import annotations
 

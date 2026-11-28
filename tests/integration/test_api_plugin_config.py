@@ -1,4 +1,4 @@
-"""插件配置端点：schema、当前配置读改、修订号与变更账（docs/03 HTTP API）。"""
+"""插件配置端点：schema、当前配置读改、修订号与变更账（docs/04-契约-接口.md HTTP API）。"""
 
 from __future__ import annotations
 

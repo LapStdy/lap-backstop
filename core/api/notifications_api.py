@@ -15,7 +15,7 @@ MAX_LIMIT: Final[int] = 500
 
 
 def list_notifications(ctx: RequestCtx) -> ApiResponse:
-    """通知记录列表；过滤与截断口径见 docs/03 端点表，端点只读、不写事件。"""
+    """通知记录列表；过滤与截断口径见 docs/04-契约-接口.md，端点只读、不写事件。"""
     return ApiResponse(
         status=200,
         payload={
@@ -25,7 +25,7 @@ def list_notifications(ctx: RequestCtx) -> ApiResponse:
 
 
 def _filters(ctx: RequestCtx) -> notifications_store.NotificationFilters:
-    """解析过滤参数；认识的参数按 docs/03 口径收敛，不认识的忽略。"""
+    """解析过滤参数；认识的参数按 docs/04-契约-接口.md 口径收敛，不认识的忽略。"""
     query = ctx.query
     return notifications_store.NotificationFilters(
         run_id=query.get("run_id"),
@@ -62,7 +62,7 @@ def post_notification_test(ctx: RequestCtx) -> ApiResponse:
             build_kernel_delivery_context(ctx.clock, data_root=ctx.data_root),
         )
     except ContractError as error:
-        # 配置类失败对外的码是 E_CONFIG（docs/03 HTTP 映射）；渠道内码只用于内核簿记。
+        # 配置类失败对外的码是 E_CONFIG（docs/04-契约-接口.md 错误处置）；渠道内码只用于内核簿记。
         raise ContractError(ErrorCode.CONFIG, error.message) from error
     elapsed_ms = int((ctx.clock.monotonic() - started) * 1000)
     result = delivery.result

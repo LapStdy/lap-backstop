@@ -1,4 +1,4 @@
-"""status 快照与环境/插件只读端点（docs/03 /status、/environments、/plugins）。"""
+"""status 快照与环境/插件只读端点（docs/04-契约-接口.md /status、/environments、/plugins）。"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""settings 端点的凭据遮蔽：GET/PUT 应答不回显凭据值（docs/03：token 不回显）。"""
+"""settings 端点的凭据遮蔽：GET/PUT 应答不回显凭据值（docs/04-契约-接口.md：token 不回显）。"""
 
 from __future__ import annotations
 

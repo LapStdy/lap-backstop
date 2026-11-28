@@ -1,4 +1,4 @@
-"""插件配置端点：schema 与当前配置的读改（docs/03 HTTP API）。
+"""插件配置端点：schema 与当前配置的读改（docs/04-契约-接口.md HTTP API）。
 
 schema 由插件包内 config.schema.json 提供、plugins 表登记行兜底；config 的
 payload 在保存前按该 schema 校验声明的字段，未声明字段原样保存（前向兼容）。
@@ -74,7 +74,7 @@ def reject_schema_violation(ctx: RequestCtx, plugin_id: str, config: object) -> 
 
     schema 以插件包内 config.schema.json 为准，包目录缺失时回退 plugins 登记行；
     两处都没有（或不含受支持关键字）时跳过校验、保持旧行为。只校验 schema 声明
-    的字段，未知键不拒绝（docs/03 未知字段原样回写的前向兼容口径）；读包文件
+    的字段，未知键不拒绝（docs/04-契约-接口.md 未知字段原样回写的前向兼容口径）；读包文件
     在调用方的事务外进行。
     """
     schema = registry_store.config_schema(ctx.connection, plugin_id, plugins_root(ctx))
