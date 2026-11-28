@@ -127,3 +127,18 @@ def test_context_rejects_missing_secrets() -> None:
     del encoded["secrets"]
     with pytest.raises(WorkerPayloadError, match="secrets"):
         rpc.decode_context(encoded)
+
+
+def test_plugin_event_rejects_name_outside_whitelist() -> None:
+    # 插件事件名只认白名单：maa.frame.timeout 这类直发事件名会被拒，真机表现为本次调用失败。
+    with pytest.raises(WorkerPayloadError):
+        rpc.plugin_event("maa.frame.timeout")
+
+
+def test_plugin_event_accepts_run_signal_with_kind_payload() -> None:
+    # run.signal 在白名单内：kind 非空 + payload 对象即可通过（maa 截帧超时的落库写法）。
+    event = rpc.plugin_event("run.signal")
+    rpc.check_plugin_payload(
+        event,
+        {"kind": "maa.frame.timeout", "payload": {"channel": "native", "elapsed_ms": 12}},
+    )

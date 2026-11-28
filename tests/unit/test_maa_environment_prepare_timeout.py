@@ -219,7 +219,10 @@ class _ProbeIpc:
     def capture(self) -> RgbaFrame | None:
         self.captures += 1
         if self.emits_timeout and self.options is not None and self.options.logger is not None:
-            self.options.logger("maa.frame.timeout", {"channel": "native", "elapsed_ms": 12})
+            self.options.logger(
+                "run.signal",
+                {"kind": "maa.frame.timeout", "payload": {"channel": "native", "elapsed_ms": 12}},
+            )
         return None
 
     def close(self) -> None:
@@ -265,7 +268,8 @@ def test_prepare_wires_native_timeout_sink(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_timeout_event_reaches_run_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """探针按超时路径写事件：恰一条 maa.frame.timeout 落当次运行，通道 native、耗时正整数。"""
+    """探针按超时路径写信号：恰一条 run.signal（kind=maa.frame.timeout）落当次运行，
+    通道 native、耗时正整数；prepare 仍按 E_ENV_UNREACHABLE 收口。"""
     probes = _install_probe(monkeypatch, emits_timeout=True)
     events: list[tuple[str, Mapping[str, Any]]] = []
     ctx = make_context(
@@ -277,10 +281,12 @@ def test_timeout_event_reaches_run_context(monkeypatch: pytest.MonkeyPatch, tmp_
     assert result.ok is False
     assert result.error_code == "E_ENV_UNREACHABLE"
     assert len(events) == 1
-    kind, payload = events[0]
-    assert kind == "maa.frame.timeout"
-    assert payload["channel"] == "native"
-    elapsed = payload["elapsed_ms"]
+    event, payload = events[0]
+    assert event == "run.signal"
+    assert payload["kind"] == "maa.frame.timeout"
+    body = payload["payload"]
+    assert body["channel"] == "native"
+    elapsed = body["elapsed_ms"]
     assert isinstance(elapsed, int)
     assert elapsed > 0
     assert probes[0].captures == 1
