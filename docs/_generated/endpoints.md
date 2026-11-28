@@ -22,7 +22,7 @@
 | DELETE | /job-templates/{id} | 删除模板；仍被调度或运行引用时按 E_CONFLICT 拒绝。 |
 | GET | /job-templates/{id} | 模板详情；应答带内容 ETag（按库内原值算），config 凭据键置 null。 |
 | PUT | /job-templates/{id} | 整行替换修改；带 If-Match 时校验当前 ETag，合并后的 config 按插件 schema 校验。 |
-| GET | /notifications | 通知记录列表；过滤与截断口径见 docs/03 端点表，端点只读、不写事件。 |
+| GET | /notifications | 通知记录列表；过滤与截断口径见 docs/04-契约-接口.md，端点只读、不写事件。 |
 | POST | /notifications/test | 测试通知渠道：单次真实投递，结果结构化返回。 |
 | GET | /plugins | 插件列表。 |
 | GET | /plugins/{id} | 插件详情。 |
@@ -41,6 +41,6 @@
 | GET | /schedules/{id} | 调度详情；应答带内容 ETag，供 PUT 的 If-Match 使用。 |
 | PUT | /schedules/{id} | 整行替换修改；带 If-Match 时校验当前 ETag，不符按 E_CONFLICT 拒绝。 |
 | POST | /schedules/{id}/run | 手动立即跑一次；必须带 Idempotency-Key，同一键重复提交返回同一运行。 |
-| GET | /settings | 全部配置项；凭据键只回键名、值为 null（docs/03：token 不回显）。 |
+| GET | /settings | 全部配置项；凭据键只回键名、值为 null（docs/04-契约-接口.md：token 不回显）。 |
 | PUT | /settings | 整批写入配置项并按 GET 口径回读全量，写后即可见。 |
-| GET | /status | 当前运行、队列、环境状态与最近结论（docs/03 /status）。 |
+| GET | /status | 当前运行、队列、环境状态与最近结论（docs/04-契约-接口.md GET /status）。 |
