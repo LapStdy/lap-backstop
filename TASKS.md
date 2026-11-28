@@ -63,6 +63,8 @@
 - [ ] P7 归档旧篇：旧 `docs/04-AI服务`、`docs/06-图形界面`、`docs/07-Android客户端`、`docs/08-宿主与运维`、`docs/10-工程宪法`、`docs/11-代码规约`、`docs/12-测试与质量门禁`、`docs/13-变更与演进`、`docs/14-开源与许可` 移入 `archive/docs-v2-<归档日>/` 后，同步改 `docs/00-总览与索引.md`（分类与地图）、`README.md` 文档地图（补 09/10/11 三篇）、`AGENTS.md` 阅读入口、`scripts/gate.py` docstring 的「docs/12」引用；`docs/05-插件与适配器`（新 06 篇）与 `docs/09-调度与作业语义`（新 05 篇）是在用篇、不归档。删旧文后红线会显著下降，按实测再下调 `docs/evidence/redlines.toml`。
 - [ ] 生成物换行：`gen_docs.py` 落盘 LF，`core.autocrlf=true` 检出 CRLF，重跑后 porcelain 现纯 EOL 型 M；若要天然干净，加 `.gitattributes`（`docs/_generated/** text eol=lf`）或调 autocrlf。
 - [ ] AI 端点接线：`POST /api/v1/advisor/suggest` 在 main 的 ROUTES 不存在（卡137/139 在途），08 行为-AI介入 现按「无端点」成文；卡139 合并时在 04-契约-接口 补端点并在 08 挂接。
+- [ ] baselines.toml 的 `doc_pages`、`adr_pages` 两键零消费（`scripts/guarded_facts.toml` 未登记对应白名单条目，检查器不读它们）：待接线或删，取值见 [evidence/2026-11-29-受管数字重校.md](docs/evidence/2026-11-29-受管数字重校.md)。
+- [ ] single_source 剩余红线随 P7 消化：2026-11-29 实测红线 4 条——MAA 版本两处（docs/08-宿主与运维.md:16、docs/12-测试与质量门禁.md:188，旧文案 6.20）、测试用例数两处（docs/adr/0015-语言策略Python基线Rust替换热点.md:10、:35，历史快照 1,663）；`docs/evidence/redlines.toml` 的 single_source 记录值由卡167-TX 按实测下调，本卡不改（见上一条同目录证据篇备注）。
 
 ## 技术验证
 
