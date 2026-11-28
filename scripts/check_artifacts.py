@@ -129,8 +129,9 @@ def scan_file(path: Path, root: Path, hits: list[Hit]) -> int:
 
 
 def display_path(path: Path, root: Path) -> str:
+    """优先给相对路径；基准先归一，8.3 短名（如 TEMP 的 USER-T~1）才能与 path 对上。"""
     try:
-        return str(path.relative_to(root))
+        return str(path.relative_to(root.resolve()))
     except ValueError:
         return str(path)
 
