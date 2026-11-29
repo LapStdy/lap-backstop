@@ -2,7 +2,7 @@
 
 默认按改动面选轴：只改文档时只跑文档对账，改到代码时用 import 闭包收窄 pytest。
 计划执行前先跑文档红线 ratchet，红线数上涨即失败。``--full`` 跑满九条轴，是交付
-与推送前的判据；分档模式只用于中途迭代。口径见 docs/13 的门禁一节。
+与推送前的判据；分档模式只用于中途迭代。口径见 docs/13-工程-门禁与交付.md 的门禁一节。
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def pytest_command(tests: tuple[str, ...] = ()) -> list[str]:
 
 
 def commands() -> list[list[str]]:
-    """全量九条轴：与 docs/13 的命令清单一一对应，顺序即执行顺序。"""
+    """全量九条轴：与 docs/13-工程-门禁与交付.md 的命令清单一一对应，顺序即执行顺序。"""
     return [
         _axis_ruff(),
         _axis_ruff_format(),

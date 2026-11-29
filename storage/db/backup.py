@@ -2,7 +2,7 @@
 
 回滚与恢复只走快照、不走反向迁移（docs/03），因此快照必须自带可核对的凭据：
 SHA-256、行数与 schema 版本写入 manifest，未通过 integrity_check 的文件不允许
-留在备份目录（docs/08「备份与恢复」）。
+留在备份目录（docs/07-行为-宿主与运维.md「备份与恢复」）。
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def create_pre_migrate_snapshot(
     version: int,
     clock: Clock,
 ) -> SnapshotResult:
-    """生成 schema 迁移前的强制快照（docs/08），文件名携带目标版本号。
+    """生成 schema 迁移前的强制快照（docs/07-行为-宿主与运维.md），文件名携带目标版本号。
 
     Args:
         connection: 已打开并设好 PRAGMA 的源库连接。
@@ -120,9 +120,9 @@ def create_pre_upgrade_snapshot(
     version: str,
     clock: Clock,
 ) -> SnapshotResult:
-    """生成版本切换前的回滚快照（docs/08「升级与回滚」），文件名携带目标版本号。
+    """生成版本切换前的回滚快照（docs/07-行为-宿主与运维.md「升级与回滚」），文件名携带目标版本号。
 
-    数据库只前滚（docs/13），新版本一旦迁移就回不去，回滚材料只能是这份快照；
+    数据库只前滚（docs/14-工程-变更与许可.md），新版本一旦迁移就回不去，回滚材料只能是这份快照；
     它不参与例行修剪，去留由升级流程按保留策略决定。
 
     Args:

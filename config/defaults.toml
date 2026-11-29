@@ -1,4 +1,4 @@
-# 内核默认值：唯一真源（docs/11 配置一节）。
+# 内核默认值：唯一真源（docs/12-工程-宪法与规约.md 配置一节）。
 # 业务配置（调度、模板、插件配置、通知）存数据库 settings 表；这里是代码内置默认值与范围的基线。
 
 [worker]
@@ -30,9 +30,9 @@ stale_seconds = 300
 acceptance_seconds = 120
 give_up_window_minutes = 30
 give_up_max_failures = 3
-# 启动校时后允许的墙钟偏移上限（秒）；超过记 host.clock_skew 并暂停补跑（docs/08）。
+# 启动校时后允许的墙钟偏移上限（秒）；超过记 host.clock_skew 并暂停补跑（docs/07-行为-宿主与运维.md）。
 clock_skew_seconds = 30
-# 运行中墙钟相对单调时钟的跳变上限（秒）；超过记 host.suspended，全环境置 unknown 并 probe（docs/08）。
+# 运行中墙钟相对单调时钟的跳变上限（秒）；超过记 host.suspended，全环境置 unknown 并 probe（docs/07-行为-宿主与运维.md）。
 clock_jump_seconds = 120
 
 [scheduler]
@@ -46,16 +46,16 @@ preheat_minutes = 0
 keep_warm_minutes = 0
 
 [api]
-# 远程监听开关：为 true 时启动阶段探测 Tailscale 并追加 tailnet 地址（docs/08）。
+# 远程监听开关：为 true 时启动阶段探测 Tailscale 并追加 tailnet 地址（docs/07-行为-宿主与运维.md）。
 remote_enabled = false
 
 [notify]
-# 外部通知渠道；enabled=false 时其余键不生效也不校验（缺省关闭不报错，docs/06）。
+# 外部通知渠道；enabled=false 时其余键不生效也不校验（缺省关闭不报错，docs/04-契约-接口.md 通知与宿主）。
 # token 对 ServerChan 是 SendKey、对钉钉是加签密钥、对 ntfy 是访问令牌。
 # webhook 供钉钉机器人使用；url 供 ntfy 主题地址使用，也可覆盖 ServerChan 官方接口。
 # enabled: bool；channel: serverchan/dingtalk/ntfy；timeout_seconds: 秒，>0；
 # attempts: 总尝试次数，≥1；backoff_seconds: 秒序列，每项 ≥0；use_proxy: bool。
-# heartbeat_url: dead-man 外部 Push 服务地址（docs/08 外部报警）；空串不启用。
+# heartbeat_url: dead-man 外部 Push 服务地址（docs/07-行为-宿主与运维.md 外部报警）；空串不启用。
 enabled = false
 channel = "serverchan"
 timeout_seconds = 10
@@ -65,7 +65,7 @@ use_proxy = false
 heartbeat_url = ""
 
 [advisor]
-# AI 建议服务（docs/04）：旁路能力，默认关闭，关闭时五个决策点都走规则路径。
+# AI 建议服务（docs/08-行为-AI介入.md）：旁路能力，默认关闭，关闭时五个决策点都走规则路径。
 # enabled: bool；base_url: 出站 http(s) 地址，须公网，空串=未配置；
 # api_key: 服务商密钥，只存 settings 表，读取应答与导出屏蔽（docs/03 凭据键）；
 # model: 模型标识，厂商标识以接线为准；timeout_ms: 毫秒，1–120000；
@@ -88,7 +88,7 @@ forbidden_regions = []
 cache_ttl_hours = 24
 
 [backup]
-# 证据增量镜像的体积阈值（GB）：证据根总量超过时只搬 verdict 引用到的证据（docs/08 备份与恢复）。
+# 证据增量镜像的体积阈值（GB）：证据根总量超过时只搬 verdict 引用到的证据（docs/07-行为-宿主与运维.md 备份与恢复）。
 evidence_mirror_threshold_gb = 20
 
 [retention]

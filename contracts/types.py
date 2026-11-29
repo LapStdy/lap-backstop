@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-# 契约边界的 JSON 载荷：只在跨插件边界出现，内部模块用具体类型（docs/11）。
+# 契约边界的 JSON 载荷：只在跨插件边界出现，内部模块用具体类型（docs/12-工程-宪法与规约.md）。
 JSON = Mapping[str, Any]
 
 
@@ -297,7 +297,7 @@ class AdvisorRequest:
     schema_version: int = 1
     job_run_id: str = ""
     plugin_id: str = ""
-    deadline_ms: int = 20000  # 默认 20 秒，与 docs/04 输入契约一致
+    deadline_ms: int = 20000  # 默认 20 秒，与 docs/08-行为-AI介入.md 输入契约一致
 
 
 @dataclass(frozen=True, slots=True)

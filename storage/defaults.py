@@ -1,4 +1,4 @@
-"""默认值加载：唯一真源是 config/defaults.toml（docs/11 配置一节）。
+"""默认值加载：唯一真源是 config/defaults.toml（docs/12-工程-宪法与规约.md 配置一节）。
 
 默认值随代码发布；settings 表与启动参数只覆盖，不重复声明同一份数字。
 """

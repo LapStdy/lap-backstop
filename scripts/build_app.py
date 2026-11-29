@@ -1,6 +1,6 @@
 r"""打包件构建器：产出 app\releases\<version>\ 并把 app\current 联接到最新版本。
 
-布局契约见 docs/08「路径布局」与「升级与回滚」：版本目录自包含 PyInstaller
+布局契约见 docs/07-行为-宿主与运维.md「路径布局」与「升级与回滚」：版本目录自包含 PyInstaller
 onedir 产物，exe 直接位于版本目录根；data\ 与 plugins\ 不进版本目录，也不随
 构建切换。app\current 是指向最新版本目录的目录联接，重复构建保持一致。
 """
