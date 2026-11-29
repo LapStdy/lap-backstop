@@ -50,7 +50,7 @@ keep_warm_minutes = 0
 remote_enabled = false
 
 [notify]
-# 外部通知渠道；enabled=false 时其余键不生效也不校验（缺省关闭不报错，docs/07-行为-宿主与运维.md）。
+# 外部通知渠道；enabled=false 时其余键不生效也不校验（缺省关闭不报错，docs/04-契约-接口.md 通知与宿主）。
 # token 对 ServerChan 是 SendKey、对钉钉是加签密钥、对 ntfy 是访问令牌。
 # webhook 供钉钉机器人使用；url 供 ntfy 主题地址使用，也可覆盖 ServerChan 官方接口。
 # enabled: bool；channel: serverchan/dingtalk/ntfy；timeout_seconds: 秒，>0；
