@@ -63,6 +63,7 @@ ROOT_FILES = frozenset(
         "LICENSE",
         "pyproject.toml",
         ".importlinter",
+        ".gitattributes",
         "structure-allow.txt",
         "TASKS.md",
         "DEBT.md",

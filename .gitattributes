@@ -1,0 +1,8 @@
+# 仓库内统一 LF；生成物在 Windows 上检出也保持 LF，重跑 gen_docs 不会留下纯换行改动。
+* text=auto
+docs/_generated/** text eol=lf
+
+# 二进制不进文本归一化，也不参与 diff 统计。
+*.png binary
+*.jpg binary
+*.zip binary
