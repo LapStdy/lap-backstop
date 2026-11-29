@@ -1,0 +1,37 @@
+# 云端静态轴：与本地门禁同源，跑十条轴里不依赖 Windows 运行时的那九条（pytest 只在本机跑：
+# 这套测试要真实子进程、命名互斥量与 schtasks，云端跑只会抖）。
+# 首周只告警不阻断：仓库没有分支保护，红叉不会拦住推送；稳定后把 main 的必需检查指到这里。
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 装检查依赖
+        run: python -m pip install --upgrade pip ruff mypy import-linter pytest
+      - name: 风格与类型
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m mypy
+      - name: 依赖方向与契约
+        run: |
+          python -c "from importlinter.cli import lint_imports_command; lint_imports_command()"
+          python scripts/check_contracts.py
+      - name: 文档、结构与交付物
+        run: |
+          python scripts/check_doc_redlines.py
+          python scripts/gen_docs.py --check
+          python scripts/check_structure.py . --allow structure-allow.txt
+          python scripts/check_project_structure.py .
+          python scripts/check_artifacts.py .
