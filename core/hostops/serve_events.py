@@ -1,7 +1,7 @@
 """宿主启动事件：校时结果、看门狗停手补报、自动登录自检、任务注册与插件装配结果的记录。
 
 事件按归属分 host.event 与 core.event 两个顶层类型（docs/04-契约-接口.md）；本模块只负责产生
-与落库，单项失败是否阻断启动由调用方决定（docs/08）。
+与落库，单项失败是否阻断启动由调用方决定（docs/07-行为-宿主与运维.md）。
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def _startup_clock_events(
     connection: sqlite3.Connection,
     options: ServeOptions,
 ) -> list[tuple[str, Mapping[str, object]]]:
-    """启动校时的结果事件：命令失败不阻断启动；开关关闭时不校时也不记事件（docs/08）。"""
+    """启动校时的结果事件：命令失败不阻断启动；开关关闭时不校时也不记事件（docs/07-行为-宿主与运维.md）。"""
     if not options.run_timesync:
         return []
     clock_check = timesync.startup_check(options.timesync_runner)
@@ -49,7 +49,7 @@ def _host_setup_events(
     """宿主启动动作的结果事件：看门狗停手补报、自动登录自检、任务注册。
 
     三件事都尽力而为，结果进事件 detail；单项失败不阻断核心启动，也不
-    影响其余宿主事件（docs/08 自动登录自检与计划任务两节）。看门狗停手
+    影响其余宿主事件（docs/07-行为-宿主与运维.md 自动登录自检与计划任务两节）。看门狗停手
     补报是取走式：claim 会取走并清除状态文件里的 gave_up_pending_report
     标记，属破坏性副作用，取走后不再重报。停手事件另带失败次数、最近
     失败时刻、心跳内容与日志尾部四个证据字段。自动登录自检额外带 ok，
@@ -117,7 +117,7 @@ def _record_plugin_events(
 
 
 def _plugins_root(data_root: Path, options: ServeOptions) -> Path:
-    """插件根与 data 同级（docs/08 路径布局）；测试可显式指向临时目录。"""
+    """插件根与 data 同级（docs/07-行为-宿主与运维.md 路径布局）；测试可显式指向临时目录。"""
     if options.plugins_root is not None:
         return options.plugins_root
     return data_root.parent / "plugins"

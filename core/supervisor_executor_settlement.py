@@ -43,7 +43,7 @@ _SETTLE_REASON = "executor_failed"
 class ExecutorSettlementDeps:
     """兜底收口的协作对象：注册表、时钟、数据根与日志出口。
 
-    仓储不进 deps：收口全部写在线程自己的连接上（docs/11 并发），按传入连接现建。
+    仓储不进 deps：收口全部写在线程自己的连接上（docs/12-工程-宪法与规约.md 并发），按传入连接现建。
     """
 
     clock: Clock
@@ -96,7 +96,7 @@ class ExecutorFailureSettlement:
         run_id: str,
         error: Exception,
     ) -> None:
-        """兜底记账：日志与全局事件都写在线程自己的连接上（docs/11 并发）。"""
+        """兜底记账：日志与全局事件都写在线程自己的连接上（docs/12-工程-宪法与规约.md 并发）。"""
         payload = {"run_id": run_id, "error": str(error), "error_type": type(error).__name__}
         self._log.error({"event": "supervisor.executor_failed", **payload})
         try:
@@ -175,7 +175,7 @@ class ExecutorFailureSettlement:
         """无运行归属清理给插件的最小上下文；不接受证据（docs/09）。
 
         emit 走传入连接：deps 里的 emit_global 绑定 tick 线程的连接，执行线程不能
-        跨线程共用（docs/11 并发）。
+        跨线程共用（docs/12-工程-宪法与规约.md 并发）。
         """
         purpose = f"executor_cleanup:{row.id}"
         now = self._clock.utc_now()

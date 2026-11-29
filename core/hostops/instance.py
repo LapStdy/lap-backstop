@@ -1,6 +1,6 @@
 """单实例三件套：命名互斥量（权威）、锁文件（排障）、pid 存活与复用判定。
 
-互斥量挡住并发核心；锁文件只服务排障与看门狗拉起前的核对（docs/08 单实例一节）。
+互斥量挡住并发核心；锁文件只服务排障与看门狗拉起前的核对（docs/07-行为-宿主与运维.md 单实例一节）。
 全部走 ctypes 与标准库，不引第三方依赖。
 """
 
@@ -51,7 +51,8 @@ _kernel32.GetProcessTimes.argtypes = (
 
 
 class LockContent(TypedDict):
-    """锁文件 schema：pid、启动时刻、可执行体路径、机器标识（docs/08 单实例一节）。"""
+    """锁文件 schema：pid、启动时刻、可执行体路径、机器标识
+    （docs/07-行为-宿主与运维.md 单实例一节）。"""
 
     pid: int
     started_at: str

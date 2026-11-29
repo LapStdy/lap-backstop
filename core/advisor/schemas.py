@@ -1,6 +1,6 @@
-"""五形态响应的 JSON Schema 与校验：docs/04 Schema 校验一节的内核执行点。
+"""五形态响应的 JSON Schema 与校验：docs/08-行为-AI介入.md 输出契约一节的内核执行点。
 
-Schema 只用 docs/04 声明的关键字子集，复用插件配置校验器（unknown 键拒绝
+Schema 只用 docs/08-行为-AI介入.md 声明的关键字子集，复用插件配置校验器（unknown 键拒绝
 开启）；分诊动作的坐标边界与禁止区域在 schema 之外程序化核对。error 形态
 只校验信封（AUDIT-card135-FA F6 口径），不得因 result 不含 per-kind 字段被拒。
 """
@@ -36,7 +36,7 @@ _DIFF_ITEM_SCHEMA: Final[Mapping[str, Any]] = {
     "properties": {"path": {"type": "string"}, "from": {}, "to": {}},
 }
 
-# docs/04 输出契约的五个 result 字段表；根 object 且 additionalProperties: false。
+# docs/08-行为-AI介入.md 输出契约的五个 result 字段表；根 object 且 additionalProperties: false。
 RESPONSE_SCHEMAS: Final[Mapping[str, Mapping[str, Any]]] = {
     "screen_triage": {
         "type": "object",

@@ -2,7 +2,7 @@
 
 ServeOptions 收拢 serve 全链路的注入点：时钟、日志、停机事件、循环旋钮与
 各外部动作的执行器；生产路径全用默认值，测试按需替换。停机注册只置停机
-事件，事件置位后 tick 循环在当前轮结束处退出（docs/08 停机与阶段边界）。
+事件，事件置位后 tick 循环在当前轮结束处退出（docs/07-行为-宿主与运维.md 停机与阶段边界）。
 """
 
 from __future__ import annotations
@@ -34,12 +34,13 @@ class ServeOptions:
     max_ticks: int | None = None
     tick_interval_seconds: float = TICK_INTERVAL_SECONDS
     register_tasks: bool = True
-    # 校时真的改宿主时钟：进程内测试关掉这个开关，避免 pytest 动系统时间（docs/08）。
+    # 校时真的改宿主时钟：进程内测试关掉这个开关，避免 pytest 动系统时间
+    # （docs/07-行为-宿主与运维.md）。
     run_timesync: bool = True
-    # 插件根缺省与 data 同级（docs/08 路径布局）；测试指向只含 fake 的临时目录。
+    # 插件根缺省与 data 同级（docs/07-行为-宿主与运维.md 路径布局）；测试指向只含 fake 的临时目录。
     plugins_root: Path | None = None
     task_runner: tasks.Runner = field(default_factory=lambda: subprocess.run)
-    # 校时命令的执行器（docs/08 时钟与 NTP）；测试替换为假件，不碰真实 w32tm。
+    # 校时命令的执行器（docs/07-行为-宿主与运维.md 时钟与 NTP）；测试替换为假件，不碰真实 w32tm。
     timesync_runner: timesync.Runner = field(default_factory=lambda: subprocess.run)
     registry_get: RegistryGet = field(default_factory=lambda: registry_get)
     tailscale_runner: tailscale.Runner = field(default_factory=lambda: tailscale.default_runner)

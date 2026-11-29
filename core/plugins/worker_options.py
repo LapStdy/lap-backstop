@@ -1,6 +1,6 @@
 """worker 通道的构造参数：超时、取消、重启与降级恢复口径。
 
-默认值唯一真源是 config/defaults.toml 的 [worker] 段（docs/11 配置一节）。
+默认值唯一真源是 config/defaults.toml 的 [worker] 段（docs/12-工程-宪法与规约.md 配置一节）。
 """
 
 from __future__ import annotations

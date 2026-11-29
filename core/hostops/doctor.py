@@ -1,4 +1,4 @@
-"""doctor 自检：15 项宿主环境检查，只报告不修复（docs/08 排障入口）。
+"""doctor 自检：15 项宿主环境检查，只报告不修复（docs/07-行为-宿主与运维.md 排障顺序）。
 
 外部依赖全注入，单元测试不碰真实注册表与 schtasks；退出码 0 全过、1 有 FAIL、2 仅 WARN。
 """
@@ -30,9 +30,10 @@ from storage.defaults import DEFAULTS, load_defaults
 DATABASE_FILENAME = "backstop.sqlite"
 DEFAULT_API_ADDRESS = ("127.0.0.1", 8787)
 WINLOGON_KEY = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
-# 入站放行规则名，与 docs/08 Tailscale 一节的手工 netsh 步骤对应。
+# 入站放行规则名，与 docs/07-行为-宿主与运维.md Tailscale 一节的手工 netsh 步骤对应。
 FIREWALL_RULE_NAME = "lap-backstop-api"
-# 入站规则的远端白名单：回环与 tailnet 网段，超出即判 WARN（docs/08 Tailscale 一节）。
+# 入站规则的远端白名单：回环与 tailnet 网段，超出即判 WARN
+# （docs/07-行为-宿主与运维.md Tailscale 一节）。
 _ALLOWED_REMOTE_V4 = (
     ipaddress.IPv4Network("127.0.0.0/8"),
     tailscale.TAILNET_IPV4_NETWORK,
@@ -159,7 +160,8 @@ def _readonly_query(database: Path, sql: str) -> str:
 
 
 def _check_database_integrity(deps: DoctorDeps) -> CheckResult:
-    """第 2 项：库可打开且 integrity_check 为 ok（docs/08 恢复顺序的 db check）。"""
+    """第 2 项：库可打开且 integrity_check 为 ok
+    （docs/07-行为-宿主与运维.md 恢复顺序的 db check）。"""
     database = deps.data_root / DATABASE_FILENAME
     try:
         verdict = _readonly_query(database, "PRAGMA integrity_check")
@@ -239,7 +241,7 @@ def _check_port_free(deps: DoctorDeps) -> CheckResult:
 
 
 def _check_disk_watermark(deps: DoctorDeps) -> CheckResult:
-    """第 7 项：data 所在卷可用空间水位（docs/08 磁盘一节）。"""
+    """第 7 项：data 所在卷可用空间水位（docs/07-行为-宿主与运维.md 磁盘与日志一节）。"""
     free = deps.disk_free(deps.data_root)
     if free is None:
         return _result(7, "磁盘水位", Level.FAIL, "查不到可用空间")
@@ -295,7 +297,7 @@ def _check_autologon(deps: DoctorDeps) -> CheckResult:
 def _check_scheduled_tasks(deps: DoctorDeps) -> CheckResult:
     """第 11 项：注册清单里的计划任务已注册且定义文件在位。
 
-    schtasks 实际注册与登录触发按 docs/12 手工核对；这里查注册存在性，
+    schtasks 实际注册与登录触发按 docs/13-工程-门禁与交付.md 手工核对；这里查注册存在性，
     已注册任务的动作与本地 XML 的动作字段一致。
     """
     tasks_dir = deps.data_root / tasks.TASKS_DIRNAME
@@ -347,7 +349,8 @@ def _check_tailscale_and_power(deps: DoctorDeps) -> CheckResult:
 
 
 def _check_inbound_firewall(deps: DoctorDeps) -> CheckResult:
-    """第 14 项：入站放行规则存在且只放行回环与 tailnet（docs/08 Tailscale 一节）。
+    """第 14 项：入站放行规则存在且只放行回环与 tailnet
+    （docs/07-行为-宿主与运维.md Tailscale 一节）。
 
     只查不改：改防火墙是管理员手工步骤，规则缺失或范围越界都只给 WARN。
     """
@@ -361,7 +364,7 @@ def _check_inbound_firewall(deps: DoctorDeps) -> CheckResult:
     ]
     completed = deps.runner(query)
     if completed.returncode != 0:
-        detail = f"未找到规则 {FIREWALL_RULE_NAME}；需要远程访问时按 docs/08 手工配置"
+        detail = f"未找到规则 {FIREWALL_RULE_NAME}；需要时按 docs/07-行为-宿主与运维.md 手工配置"
         return _result(14, "入站防火墙", Level.WARN, detail)
     blocks = _rule_blocks(_decode_console(completed.stdout))
     if not blocks:

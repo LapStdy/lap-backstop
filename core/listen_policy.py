@@ -16,7 +16,7 @@ API_PORT_KEY = "api.port"
 REMOTE_ENABLED_KEY = "api.remote_enabled"
 
 LOOPBACK_IPV4_NETWORK = ipaddress.IPv4Network("127.0.0.0/8")
-# tailnet 地址的固定网段（docs/08）：只认这段里的 IPv4，局域网与公网地址不监听。
+# tailnet 地址的固定网段（docs/07-行为-宿主与运维.md）：只认这段里的 IPv4，局域网与公网地址不监听。
 TAILNET_IPV4_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 _ALLOWED_HOST_NETWORKS = (LOOPBACK_IPV4_NETWORK, TAILNET_IPV4_NETWORK)
 

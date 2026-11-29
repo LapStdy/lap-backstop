@@ -1,8 +1,8 @@
 r"""升级期对核心进程与 API 的控制：排水、就绪等待、拉起与退场。
 
-排水经 ``POST /api/v1/host/drain`` 复用 serve 的停机路径（docs/08 升级与回滚）；
+排水经 ``POST /api/v1/host/drain`` 复用 serve 的停机路径（docs/07-行为-宿主与运维.md 升级与回滚）；
 拉起只走计划任务 lap-backstop-core，与日常启动同一口径。等待一律按注入时钟的
-单调值计时（docs/11 单调时钟用于时长判定），轮询间隔的睡眠经 wait 注入：生产
+单调值计时（docs/07-行为-宿主与运维.md 时钟与 NTP），轮询间隔的睡眠经 wait 注入：生产
 睡真实时间，测试推进虚拟时钟。
 """
 
@@ -41,7 +41,7 @@ _COMMAND_TIMEOUT_SECONDS = 30.0
 CORE_TASK_NAME = "lap-backstop-core"
 # 排水等待上限：在跑作业要推进到阶段边界；worker 默认截止 30 分钟，放宽到 1 小时。
 DRAIN_TIMEOUT_SECONDS = 3600.0
-# 健康检查口径（docs/08）：拉起后 60 秒内 /health 须就绪。
+# 健康检查口径（docs/07-行为-宿主与运维.md）：拉起后 60 秒内 /health 须就绪。
 HEALTH_CHECK_SECONDS = 60.0
 
 HttpCaller = Callable[[str, str, str], tuple[int, Mapping[str, object]]]
@@ -52,7 +52,7 @@ HttpCaller = Callable[[str, str, str], tuple[int, Mapping[str, object]]]
 
 
 def http_json(method: str, url: str, token: str) -> tuple[int, Mapping[str, object]]:
-    """带 Bearer 的一次 API 调用：显式超时、关闭系统代理（docs/11 外部调用）。
+    """带 Bearer 的一次 API 调用：显式超时、关闭系统代理（docs/12-工程-宪法与规约.md 外部调用）。
 
     连接失败、超时或非 JSON 响应都归为 ``(0, {})``；HTTP 错误状态连同错误
     载荷原样返回，由调用方判定。
@@ -161,7 +161,8 @@ def wait_core_exit(pid: int, *, inputs: UpgradeInputs, timeout_seconds: float) -
 
 
 def wait_ready(inputs: UpgradeInputs, *, endpoint: ApiEndpoint, timeout_seconds: float) -> bool:
-    """就绪等待：时限内 /health 返回 200 且 status=ok 才算就绪（docs/08 口径）。"""
+    """就绪等待：时限内 /health 返回 200 且 status=ok 才算就绪
+    （docs/07-行为-宿主与运维.md 口径）。"""
 
     def ready() -> bool:
         status, payload = inputs.http(
@@ -173,7 +174,8 @@ def wait_ready(inputs: UpgradeInputs, *, endpoint: ApiEndpoint, timeout_seconds:
 
 
 def start_core(inputs: UpgradeInputs) -> StartOutcome:
-    """按计划任务拉起核心：启动参数的唯一口径是任务 lap-backstop-core（docs/08）。"""
+    """按计划任务拉起核心：启动参数的唯一口径是任务 lap-backstop-core
+    （docs/07-行为-宿主与运维.md）。"""
     try:
         completed = inputs.runner(
             ["schtasks", "/run", "/tn", CORE_TASK_NAME],
@@ -191,7 +193,7 @@ def start_core(inputs: UpgradeInputs) -> StartOutcome:
 def drain_core(core_pid: int, *, inputs: UpgradeInputs, endpoint: ApiEndpoint) -> None:
     """请求排水并等核心退场；未按期完成转成升级失败，不切版本。
 
-    排水是异步停机：置位停机事件后轮询核心进程退场（docs/08 升级与回滚）。
+    排水是异步停机：置位停机事件后轮询核心进程退场（docs/07-行为-宿主与运维.md 升级与回滚）。
 
     Raises:
         UpgradeError: 排水被拒绝，或核心未在时限内完成阶段边界收尾。

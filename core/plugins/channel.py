@@ -24,7 +24,7 @@ def _worker_launch(is_frozen: bool) -> tuple[list[str], Path]:
     """worker 默认拉起参数与工作目录。
 
     源码运行用 ``-m core.plugins.worker``，仓库根作 cwd 保证模块可导入；打包件里
-    模块已进 exe，走 exe 自身的 worker 子命令（docs/08 计划任务的动作口径），
+    模块已进 exe，走 exe 自身的 worker 子命令（docs/07-行为-宿主与运维.md 计划任务的动作口径），
     工作目录取 exe 所在目录。
     """
     if is_frozen:

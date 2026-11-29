@@ -29,7 +29,7 @@ from storage.repositories.events import EventLog
 Action = Callable[[EnvironmentSupervision], PhaseResult]
 
 # 动作可能耗掉 provider 的整个超时周期；等锁超时按「环境忙」拒绝，
-# 不让第二个请求线程无限期挂在 HTTP 连接上（docs/11 并发：锁一律带超时）。
+# 不让第二个请求线程无限期挂在 HTTP 连接上（docs/12-工程-宪法与规约.md 并发：锁一律带超时）。
 _LOCK_TIMEOUT_SECONDS: Final[float] = 5.0
 
 

@@ -1,7 +1,8 @@
 """notify.* 配置解析：settings 表覆盖 defaults.toml，缺省关闭。
 
 enabled=false 只解析开关键本身，其余键不生效也不校验（缺省关闭不报错）；
-enabled=true 时按渠道校验必填项，非法抛 E_CONFIG_INVALID 并指出键名（docs/11 配置）。
+enabled=true 时按渠道校验必填项，非法抛 E_CONFIG_INVALID 并指出键名
+（docs/12-工程-宪法与规约.md 配置）。
 """
 
 from __future__ import annotations

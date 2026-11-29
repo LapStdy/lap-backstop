@@ -1,7 +1,7 @@
 r"""独立看门狗：判死、豁免误报、经计划任务拉起、跨次验收与停手。
 
 看门狗是短命进程：由计划任务每 5 分钟唤醒，3 秒内结束。它不依赖核心的
-数据库与运行时服务（docs/08 独立看门狗一节）——核心死了也要照常醒来，
+数据库与运行时服务（docs/07-行为-宿主与运维.md 独立看门狗一节）——核心死了也要照常醒来，
 因此看门狗各模块只用标准库，不与 core.hostops 其余模块共享代码。本模块
 是对外入口与检查编排；状态文件读写与停手报告在 watchdog_state，核心日志
 尾部采集与文件名词法在 watchdog_logtail，进程与互斥量核对在
@@ -59,10 +59,10 @@ CORE_TASK_NAME = "lap-backstop-core"
 ACTION_NONE = "none"
 ACTION_START_REQUESTED = "start_requested"
 ACTION_GAVE_UP = "gave_up"
-# 停手补报事件名；看门狗只落状态文件，停手载荷由核心启动取走补写（docs/08）。
+# 停手补报事件名；看门狗只落状态文件，停手载荷由核心启动取走补写（docs/07-行为-宿主与运维.md）。
 WATCHDOG_GAVE_UP_EVENT = "host.watchdog_gave_up"
 
-# 单次检查 3 秒内必须结束（docs/08 自约束）：给 schtasks 留的窗口比它更小。
+# 单次检查 3 秒内必须结束（docs/07-行为-宿主与运维.md 自约束）：给 schtasks 留的窗口比它更小。
 _SCHEDULING_TIMEOUT_SECONDS = 2.0
 
 Runner = Callable[..., subprocess.CompletedProcess[bytes]]
@@ -217,7 +217,8 @@ def _handle_give_up(
     state: WatchdogState,
     failures: list[datetime],
 ) -> DeathOutcome:
-    """停手分支：取证载荷就地写进 state，待核心下次启动取走补写（docs/08 停手一节）。"""
+    """停手分支：取证载荷就地写进 state，待核心下次启动取走补写
+    （docs/07-行为-宿主与运维.md 停手一节）。"""
     state["gave_up_pending_report"] = True
     state["gave_up_report"] = _collect_gave_up_report(data_root, failures)
     return DeathOutcome(ACTION_GAVE_UP, passed=False)
@@ -226,7 +227,7 @@ def _handle_give_up(
 def _core_actually_running(run_dir: Path, *, alive: Callable[[int], bool]) -> bool:
     """豁免核对：锁文件描述的进程仍活着且未被 pid 复用顶替，判死按误报处理。
 
-    时钟前跳会让 mtime 误判死亡（docs/08 风险一节）；核对通过就不拉起。
+    时钟前跳会让 mtime 误判死亡（docs/07-行为-宿主与运维.md 独立看门狗）；核对通过就不拉起。
     """
     lock = _read_json(run_dir / LOCK_FILENAME)
     pid = lock.get("pid")
@@ -307,7 +308,7 @@ def _mtime_age_seconds(path: Path, *, now: datetime) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class CheckLogLine:
-    """一行检查记录的字段：字段名即写盘键，取值口径见 docs/08 记录一节。"""
+    """一行检查记录的字段：字段名即写盘键，取值口径见 docs/07-行为-宿主与运维.md 记录一节。"""
 
     at: datetime
     heartbeat_age_s: float | None
@@ -316,9 +317,9 @@ class CheckLogLine:
 
 
 def _append_log(path: Path, line: CheckLogLine) -> None:
-    """追加一行检查记录（docs/08 记录一节的四个字段）。
+    """追加一行检查记录（docs/07-行为-宿主与运维.md 记录一节的四个字段）。
 
-    写盘失败只吞 OSError：缺一行记录不拦住检查本身（docs/08 自约束）。
+    写盘失败只吞 OSError：缺一行记录不拦住检查本身（docs/07-行为-宿主与运维.md 自约束）。
     """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
 """核心 supervisor：常驻循环的推进顺序与调度决策。
 
 每次 tick 只推进一轮：磁盘水位、调度扫描、逾期收敛、租约看护、保温关闭、派发一个
-可执行运行；运行由独立执行线程推进，tick 不等待执行（docs/08 停机与阶段边界）。
+可执行运行；运行由独立执行线程推进，tick 不等待执行（docs/07-行为-宿主与运维.md 停机与阶段边界）。
 顺序定在本模块，各步机制分别在 supervisor_disk、supervisor_leases、
 supervisor_environments、supervisor_recovery、supervisor_routing、supervisor_shutdown
 与 supervisor_executors。所有时间来自注入的 Clock，所有状态落在数据库；启动扫描按
@@ -54,7 +54,7 @@ from storage.repositories.job_templates import JobTemplateRepository
 from storage.repositories.schedules import ScheduleRepository
 
 SUSPENDED_EVENT = "host.suspended"
-# 运行中墙钟相对单调时钟的跳变上限（docs/08 时钟与 NTP）。
+# 运行中墙钟相对单调时钟的跳变上限（docs/07-行为-宿主与运维.md 时钟与 NTP）。
 _JUMP_THRESHOLD_SECONDS = float(default("host", "clock_jump_seconds"))
 
 
@@ -245,10 +245,10 @@ class Supervisor:
         """推进一轮：停机、跳变、水位、调度、逾期、租约、保温、派发。
 
         停机事件置位后本轮不再推进任何一步：不查磁盘水位、不扫新运行，在途运行由
-        执行器在阶段边界收尾（docs/08）。派发只启动执行线程，不等待执行；租约续租
+        执行器在阶段边界收尾（docs/07-行为-宿主与运维.md）。派发只启动执行线程，不等待执行；租约续租
         在这里按节律推进，续租以运行级推进证据为前提（docs/09）。
         磁盘低于 500 MB 时本轮只记事件即中止，serve 循环据此以退出码 5 收场；
-        建运行被 2 GB 守卫拒绝时发生点保持待办，磁盘恢复后按补跑策略重算（docs/08）。
+        建运行被 2 GB 守卫拒绝时发生点待办，磁盘恢复后按补跑策略重算（docs/07-行为-宿主与运维.md）。
         """
         if self._shutdown():
             return
@@ -277,7 +277,7 @@ class Supervisor:
         return self._disk_watermark.is_critical
 
     def join_executors(self, timeout_seconds: float, *, abort_grace_seconds: float = 0.0) -> None:
-        """等待全部执行线程收尾；宽限到点仍未收尾的，先强制终止其 worker（docs/08）。
+        """等待全部执行线程收尾；宽限到点未收尾的，先强制终止 worker（docs/07-行为-宿主与运维.md）。
 
         机制在 supervisor_executors：宽限与强制终止的口径见 ``ExecutorSupervision.join``。
 
@@ -296,7 +296,8 @@ class Supervisor:
     def stop(self, run_id: str, reason: str = "user_cancel") -> JobRunRecord:
         """请求线程的叫停入口：自开连接落取消请求，再置位执行中的取消标记。
 
-        tick 的连接只归 tick 线程（docs/11 并发）；取消请求先落 ``run.interrupted``，
+        tick 的连接只归 tick 线程（docs/12-工程-宪法与规约.md 并发）；
+        取消请求先落 ``run.interrupted``，
         所以 waiting 或两次 tick 之间没有标记时也不丢，下一轮 dispatch 按事件把
         运行收敛成 cancelled。
 
@@ -336,7 +337,8 @@ class Supervisor:
         return self._environment_watch.reset(environment_id)
 
     def _check_wall_jump(self, now: datetime) -> None:
-        """检测墙钟相对单调时钟的跳变；超过阈值按休眠恢复处置（docs/08 时钟与 NTP）。
+        """检测墙钟相对单调时钟的跳变；超过阈值按休眠恢复处置
+        （docs/07-行为-宿主与运维.md 时钟与 NTP）。
 
         两次 tick 之间墙钟增量与单调增量之差即跳变量：进程内无论空闲还是执行运行，
         两个时钟同速前进，差值接近 0，不会误报；休眠恢复或校时回拨才拉出大差值。
@@ -366,7 +368,7 @@ class Supervisor:
 
         路由只作用于排队候选（docs/05 多插件路由与降级）：降级插件的运行让位给可用
         插件的运行，全部降级时不派发并留事件；waiting 与 recovering 仍按原有顺序推进。
-        已有执行线程在推进的运行不重复派发，不出现两个线程同时推一次运行（docs/08）。
+        已有执行线程在推进的运行不重复派发，不出现两个线程同时推一次运行（docs/07-行为-宿主与运维.md）。
         目标环境已有活跃租约的排队候选本轮让位（docs/09 资源租约）：认租必然失败，
         跳过它才不会让单个候选堵住唯一派发位，其余可派运行照常推进。
         """
@@ -398,7 +400,7 @@ class Supervisor:
                 return
 
     def _execute(self, run: JobRunRecord) -> None:
-        """为运行派一个执行线程：tick 只登记与启动，不等执行（docs/08 停机与阶段边界）。
+        """为运行派一个执行线程：tick 只登记与启动，不等执行（docs/07-行为-宿主与运维.md）。
 
         保温窗口来自运行所属计划；调度行读不出时按无调度处置（docs/09）。登记与
         线程推进在 supervisor_executors。

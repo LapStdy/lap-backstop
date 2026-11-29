@@ -3,10 +3,12 @@
 poll() 由 serve 每轮调用：刷新渠道配置、追读新事件、排队投递（同时在
 notifications 表入账 pending）、把投递结果落成账目终态与
 notify.sent / notify.failed（运行内）或 core.event（无运行归属）事件。
-账目写入只发生在 poll() 与 close() 所在线程；投递工作线程不碰数据库（docs/11 并发）。
+账目写入只发生在 poll() 与 close() 所在线程；投递工作线程不碰数据库
+（docs/12-工程-宪法与规约.md 并发）。
 停机会把队列里未投递的条目落成 failed，不让 pending 行停在中间态。
 只读既有事件流，不改事件语义；投递结果用契约里现成的事件类型。
-推送口径（docs/06、docs/07）：运行结束、停手、环境 failed 各推一次；
+推送口径（archive/docs-v2-2026-11-29/06-图形界面.md、archive/docs-v2-2026-11-29/07-Android客户端.md）：
+运行结束、停手、环境 failed 各推一次；
 同一运行只推一条（恢复停手与运行结束合并，先到先推）。
 连通性自检（send_test）与常驻轮询共用 core.notify.selftest 的一次性投递实现。
 """

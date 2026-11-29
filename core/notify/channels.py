@@ -45,7 +45,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# docs/11 外部调用：默认关闭系统代理，除非配置打开；两个出口都不跟随重定向。
+# docs/12-工程-宪法与规约.md 外部调用：默认关闭系统代理，除非配置打开；两个出口都不跟随重定向。
 _NO_PROXY_OPENER: Final[urllib.request.OpenerDirector] = urllib.request.build_opener(
     urllib.request.ProxyHandler({}), _NoRedirect()
 )

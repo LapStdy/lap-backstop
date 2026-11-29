@@ -1,8 +1,8 @@
 """serve 的 API 挂载段：token 生成、监听设置解析与端口绑定。
 
-挂载发生在 serve 装配段的启动序末尾（docs/08）；坏配置与端口被占的退出码
+挂载发生在 serve 装配段的启动序末尾（docs/07-行为-宿主与运维.md）；坏配置与端口被占的退出码
 由本段返回、装配段转成进程退出码。环境动作、运行叫停与停机排水一并经
-ApiServices 注入；API 请求线程自开连接（docs/11 并发）。
+ApiServices 注入；API 请求线程自开连接（docs/12-工程-宪法与规约.md 并发）。
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class ApiServices:
 def _drain_requester(stop: threading.Event, database: Path, clock: Clock) -> DrainRequester:
     """排水动作：置位停机事件并返回当时的在跑运行数。
 
-    API 请求线程自开连接（docs/11 并发）：tick 线程的连接不跨线程使用。
+    API 请求线程自开连接（docs/12-工程-宪法与规约.md 并发）：tick 线程的连接不跨线程使用。
     置位先于统计：在跑数是请求被接受那一刻的口径，之后的推进归停机收尾。
     """
 
@@ -113,7 +113,7 @@ def _start_api(
 
 
 def _ensure_token_logged(connection: sqlite3.Connection, options: ServeOptions) -> None:
-    """无可用 token 时生成并落库；日志只记已生成，不记值（docs/11）。"""
+    """无可用 token 时生成并落库；日志只记已生成，不记值（docs/12-工程-宪法与规约.md）。"""
     if bearer_token(connection) is not None:
         return
     ensure_token(connection, at=options.clock.utc_now())
@@ -144,7 +144,8 @@ def _bind_api(
             ),
         )
     except OSError as error:
-        # docs/08 的退出码 4 只针对端口被占；地址不可达等其它绑定失败走通用失败路径。
+        # docs/07-行为-宿主与运维.md 的退出码 4 只针对端口被占；
+        # 地址不可达等其它绑定失败走通用失败路径。
         if error.errno != errno.EADDRINUSE:
             raise
         _record_events(

@@ -2,7 +2,7 @@
 
 执行器只做阶段编排与检查点；结局动作（恢复决策、取消、失败终态、写
 run.interrupted、停脚本、按需清理、释放租约）归本模块。收口动作失败只记日志，
-不改已经确定的结局（docs/08 停机与阶段边界、docs/09 尝试与恢复）。
+不改已经确定的结局（docs/07-行为-宿主与运维.md 停机与阶段边界、docs/09 尝试与恢复）。
 """
 
 from __future__ import annotations
@@ -65,8 +65,8 @@ class RunSettlement:
 
         进行中的运行由下次启动扫描置 unknown 并回收孤儿租约，等待中的运行继续持租约、
         重启后接着跑；强杀 worker 与阶段收尾也不在这里做，执行器同步运行，停机后由
-        进程退出结束 worker（docs/09 租约、docs/08 停机与阶段边界）。重复信号幂等：
-        已有停机收尾事件的运行不再写第二条。
+        进程退出结束 worker（docs/09 租约、docs/07-行为-宿主与运维.md 停机与阶段边界）。
+        重复信号幂等：已有停机收尾事件的运行不再写第二条。
         """
         try:
             if not self._has_shutdown_interrupt(run.id):
@@ -319,7 +319,7 @@ class RunSettlement:
             return self.cancel_run(scope, started=True)
         if hung:
             self.stop_script(scope)
-        # 阶段行已收好：停机在阶段边界排水，不进恢复与下一阶段（docs/08）。
+        # 阶段行已收好：停机在阶段边界排水，不进恢复与下一阶段（docs/07-行为-宿主与运维.md）。
         if self.drain_requested():
             return self.drain(scope.run)
         if script_failed:

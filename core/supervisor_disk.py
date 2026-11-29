@@ -1,6 +1,7 @@
 """Supervisor 的磁盘水位观察：三级水位沿触发事件，critical 要求本轮中止。
 
-Supervisor 只保留 tick 的推进顺序与调度决策；水位判定、事件名与边沿状态归本模块（docs/08）。
+Supervisor 只保留 tick 的推进顺序与调度决策；水位判定、事件名与边沿状态归本模块
+（docs/07-行为-宿主与运维.md）。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 from contracts import Logger
 from core.jobs.run_service import DISK_CRITICAL_BYTES, DISK_GUARD_BYTES, DISK_WARN_BYTES
 
-# docs/08 磁盘水位的事件名；字节阈值真源在 run_service。
+# docs/07-行为-宿主与运维.md 磁盘水位的事件名；字节阈值真源在 run_service。
 DISK_LOW_EVENT = "host.disk_low"
 DISK_FULL_GUARD_EVENT = "host.disk_full_guard"
 DISK_CRITICAL_EVENT = "host.disk_critical"
@@ -39,7 +40,8 @@ class DiskWatermark:
         return self._disk_critical_reported
 
     def check(self) -> bool:
-        """三级水位检查点（docs/08）：warn 与 guard 按边沿各记一次，critical 触发停机。
+        """三级水位检查点（docs/07-行为-宿主与运维.md）：
+        warn 与 guard 按边沿各记一次，critical 触发停机。
 
         三档互斥取当前最深一档；回到上一档重新武装边沿，再次下跌时重新报。
 

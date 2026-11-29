@@ -3,8 +3,9 @@ r"""dead-man 外部心跳：看门狗检查通过后 ping 外部 Push 服务，�
 看门狗主模块只用标准库并保持零数据库访问（core.hostops.watchdog 模块说明），ping
 与 fail 通知由本模块实现，经 CheckInputs.deadman 注入、由 CLI 装配。settings 从数据
 库现读：配置随库而生，缺库即未配置，静默休眠；库损坏才落错误日志供排障。唯一开关
-是 notify.heartbeat_url：空串表示不启用，不发任何网络请求、不写任何日志（docs/08
-外部报警）。URL 出现在日志里一律脱敏为来源加前 6 位（docs/11 不回显）；失败通知
+是 notify.heartbeat_url：空串表示不启用，不发任何网络请求、不写任何日志（docs/07-行为-宿主与运维.md
+外部报警）。URL 出现在日志里一律脱敏为来源加前 6 位
+（docs/07-行为-宿主与运维.md 外部报警的脱敏口径）；失败通知
 正文不带 URL。
 """
 
@@ -36,10 +37,11 @@ from storage.defaults import default
 
 HEARTBEAT_URL_KEY: Final[str] = "notify.heartbeat_url"
 
-# 单次心跳的网络等待上限（docs/08 外部报警）；互斥量挡住并发检查，超时只延长当次运行。
+# 单次心跳的网络等待上限（docs/07-行为-宿主与运维.md 外部报警）；
+# 互斥量挡住并发检查，超时只延长当次运行。
 _HEARTBEAT_TIMEOUT_SECONDS: Final[float] = 5.0
 
-# docs/11 外部调用：默认关闭系统代理。
+# docs/12-工程-宪法与规约.md 外部调用：默认关闭系统代理。
 _NO_PROXY_OPENER: Final[urllib.request.OpenerDirector] = urllib.request.build_opener(
     urllib.request.ProxyHandler({})
 )
@@ -48,7 +50,7 @@ _PING_EVENT: Final[str] = "deadman.heartbeat"
 _FAIL_EVENT: Final[str] = "deadman.check_failed"
 _ERROR_EVENT: Final[str] = "deadman.error"
 
-# 失败通知正文里的动作说明；取值与 docs/08 独立看门狗的动作集合一致。
+# 失败通知正文里的动作说明；取值与 docs/07-行为-宿主与运维.md 独立看门狗的动作集合一致。
 _ACTION_TEXT: Final[dict[str, str]] = {
     watchdog.ACTION_START_REQUESTED: "已请求计划任务拉起核心",
     watchdog.ACTION_GAVE_UP: "已停止拉起，待核心下次启动补报",
@@ -59,7 +61,8 @@ type Transport = Callable[[urllib.request.Request, float], object]
 
 
 def _default_transport(request: urllib.request.Request, timeout_seconds: float) -> object:
-    """真实传输：一次 GET，默认关代理（docs/11 外部调用）；应答即关，不读内容。"""
+    """真实传输：一次 GET，默认关代理（docs/12-工程-宪法与规约.md 外部调用）；
+    应答即关，不读内容。"""
     with _NO_PROXY_OPENER.open(request, timeout=timeout_seconds):
         return None
 
@@ -94,7 +97,7 @@ def on_check_report(
 
     Raises:
         无：本函数绝不抛异常，任何内部故障都落日志（deadman.error）后返回，
-        看门狗主循环不受影响（docs/08 外部报警）。
+        看门狗主循环不受影响（docs/07-行为-宿主与运维.md 外部报警）。
     """
     try:
         _dispatch(report, data_root=data_root, inputs=inputs)
@@ -148,7 +151,7 @@ def _heartbeat_url(settings: Mapping[str, Any]) -> str | None:
 
 
 def _ping_round(url: str, *, data_root: Path, inputs: DeadmanInputs) -> None:
-    """发一次心跳并把结果落日志；网络故障不外抛（docs/08 异常不得影响主循环）。
+    """发一次心跳并把结果落日志；网络故障不外抛（docs/07-行为-宿主与运维.md 异常不得影响主循环）。
 
     出站目标先过公网判定（ADR 0017，与通知渠道同款）：被拒地址不构造请求、
     不发起连接，按既有失败形态落 failed，detail 只写类别文案；判定自身抛错

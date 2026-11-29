@@ -17,7 +17,7 @@ from storage.repositories.iso_time import format_at
 
 TOKEN_KEY = "api.token"
 SERVER_ID_KEY = "server.id"
-# 32 字节熵的 URL-safe 随机值（43 字符）：离线穷举不可行（docs/08 鉴权）。
+# 32 字节熵的 URL-safe 随机值（43 字符）：离线穷举不可行（docs/07-行为-宿主与运维.md 鉴权）。
 TOKEN_BYTES = 32
 
 

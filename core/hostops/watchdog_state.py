@@ -154,7 +154,7 @@ def _fallback_gave_up_report(state: WatchdogState) -> GaveUpReport:
 
 
 def _gave_up_event_payload(report: GaveUpReport) -> dict[str, object]:
-    """停手事件 payload：人读 detail 加四个证据字段（docs/08 停手一节）。"""
+    """停手事件 payload：人读 detail 加四个证据字段（docs/07-行为-宿主与运维.md 停手一节）。"""
     last = report["last_failure_at"]
     detail = (
         f"看门狗已停止拉起：窗口内 {report['failed_count']} 次验收失败，"

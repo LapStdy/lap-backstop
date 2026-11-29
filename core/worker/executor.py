@@ -212,7 +212,7 @@ class WorkerExecutor:
 
         取消优先于停机：用户取消仍按既有路径落终态。停机在阶段边界收尾：当前阶段
         先跑完写清阶段结论，再写 run.interrupted，之后不再开新阶段；运行状态与租约
-        保持原样，交下次启动扫描收尾（docs/08）。
+        保持原样，交下次启动扫描收尾（docs/07-行为-宿主与运维.md）。
         """
         for step in (self._prepare, self._run_script, self._verify, self._clean):
             result = step(scope)
@@ -230,7 +230,7 @@ class WorkerExecutor:
         """推进一次运行；推进中失败而停机已请求时按停机收尾，不走恢复。
 
         停机宽限到点被强制终止的调用以失败返回：失败发生在收尾路径上，再走恢复会
-        改状态、动租约，还会为收尾重新拉起 worker（docs/08 停机与阶段边界）；停机
+        改状态、动租约，还会为收尾重新拉起 worker（docs/07-行为-宿主与运维.md 停机与阶段边界）；停机
         收尾只写 run.interrupted，状态与租约留给下次启动扫描。取消优先于停机：取消
         已置位时异常照旧交回调用方按既有口径收尾。
         """
@@ -298,7 +298,7 @@ class WorkerExecutor:
         if observation is None:
             self._phases.finish(phase, state=PhaseState.TIMED_OUT, detail="deadline")
             self._settlement.stop_script(scope)
-            # 阶段行已收好：停机在阶段边界排水，不再走恢复（docs/08）。
+            # 阶段行已收好：停机在阶段边界排水，不再走恢复（docs/07-行为-宿主与运维.md）。
             if self._settlement.drain_requested():
                 return self._settlement.drain(scope.run)
             return self._settlement.recover(scope, "E_DEADLINE", "deadline")
