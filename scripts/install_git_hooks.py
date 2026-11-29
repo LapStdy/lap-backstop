@@ -7,11 +7,15 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 HOOK_NAME = "pre-commit"
+USAGE = """用法：python scripts/install_git_hooks.py
+
+把 pre-commit 钩子装进 git 公共 hooks 目录；已有内容不同的旧钩子先备份为 .bak。"""
 HOOK_TEMPLATE = """#!/bin/sh
 # lap-backstop 提交前门禁：九条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -84,8 +88,12 @@ def _hooks_dir(repo_root: Path) -> Path:
     return gitdir / "hooks"
 
 
-def main() -> int:
-    """安装到当前仓库，打印落点与备份位置。"""
+def main(argv: list[str] | None = None) -> int:
+    """安装到当前仓库，打印落点与备份位置；``--help`` 只打印用法。"""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if any(flag in arguments for flag in ("-h", "--help")):
+        print(USAGE)
+        return 0
     result = install_pre_commit_hook(ROOT)
     print(f"已安装 {result.hook_path}")
     if result.backup_path is not None:

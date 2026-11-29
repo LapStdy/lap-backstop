@@ -50,6 +50,15 @@
 2. 收尾自检 `git worktree list`，`.agents/worktrees` 与常规 worktree 两套都核对。
 3. 不把运行数据放进 DSH worktree：归档该会话会回收干净 worktree，被忽略的文件（如 `data/`）不阻止回收。
 
+## 项目结构（硬规则）
+
+本项目按规范库 `rules/project-structure.md` 的 **Profile B（平台/应用项目）** 组织：顶层目录与根文件是白名单制，不是顺手创建。
+
+1. 顶层目录只允许 `core/`、`plugins/`、`storage/`、`contracts/`、`config/`、`tests/`、`docs/`、`scripts/`、`archive/`，按需加 `research/`；运行数据 `data/`、`logs/` 与本地缓存不进版本库。
+2. 根文件只允许 `README.md`、`AGENTS.md`、`.gitignore`、`LICENSE`、`pyproject.toml`、`.importlinter`、`structure-allow.txt`、`TASKS.md`、`DEBT.md`；`assets/` 与 `NOTICE` 是经 [ADR 0018](docs/adr/0018-项目根资产与第三方声明.md) 记录的项目例外。
+3. 新增顶层目录或根文件类型先写 ADR 再动手；落位拿不准查 `rules/project-structure.md` 的决策表，不先建目录。
+4. `scripts/` 只放平铺、零依赖、可用 `--help` 说明用法的单文件工具；`docs/` 根只放 `.md`，ADR 放 `docs/adr/` 并按 `NNNN-短名.md` 编号。
+
 ## 完成判据（硬规则）
 
 完成 ＝ 项目门禁一条命令退出码 0，不由感觉判定。

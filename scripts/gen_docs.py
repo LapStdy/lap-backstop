@@ -373,6 +373,11 @@ def main(argv: list[str] | None = None) -> int:
     返回 0 写盘成功或比对一致、1 比对不一致、2 用法错误；``argv`` 缺省取 ``sys.argv[1:]``。
     """
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if any(flag in arguments for flag in ("-h", "--help")):
+        print(
+            "用法：python scripts/gen_docs.py [--check]\n\n无参数重算并写盘；--check 只比对不写盘。"
+        )
+        return 0
     if arguments and arguments != ["--check"]:
         print("用法：python scripts/gen_docs.py [--check]")
         return 2

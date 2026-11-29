@@ -26,6 +26,9 @@ except (AttributeError, OSError):
 
 LINT_IMPORTS_FALLBACK = "from importlinter.cli import lint_imports_command; lint_imports_command()"
 TIMEOUT_SECONDS = 600
+USAGE = """用法：python scripts/gate.py [--full] [--dry-run]
+
+不带参数按改动面选轴；--full 跑满九条轴（交付与推送前的判据）；--dry-run 只打印计划不执行。"""
 # pytest 轴要等真实宿主的超时、心跳与端口探测，耗时随宿主负载漂移（本机实测 654 秒），
 # 与照抄一份就结束的 lint 轴共用一个预算，会把贴线跑动压成假红。
 PYTEST_TIMEOUT_SECONDS = 900
@@ -227,6 +230,9 @@ def run_doc_redlines() -> int:
 def main(argv: list[str] | None = None) -> int:
     """入口：解析参数、打印计划、按计划执行；``--dry-run`` 只打印不执行。"""
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if any(flag in arguments for flag in ("-h", "--help")):
+        print(USAGE)
+        return 0
     plan = build_plan(arguments)
     print(describe(plan))
     if "--dry-run" in arguments:
