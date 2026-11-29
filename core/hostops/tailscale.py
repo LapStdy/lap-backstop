@@ -2,7 +2,7 @@
 
 远程访问只信 tailscale status --json 的 BackendState 与 TailscaleIPs；探测失败
 （命令缺失、非零退出、坏 JSON）一律降级为「不可查」而不抛错——远程访问是增强
-能力，不能拖垮核心启动与 doctor（docs/08 Tailscale 一节）。
+能力，不能拖垮核心启动与 doctor（docs/07-行为-宿主与运维.md Tailscale 一节）。
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from storage.repositories.events import EventLog
 
 STATUS_COMMAND = ("tailscale", "status", "--json")
 RUNNING_STATE = "Running"
-# 探测必须限时（docs/11 外部调用带超时）；命令缺失或超时按 -1 处理。
+# 探测必须限时（docs/12-工程-宪法与规约.md 外部调用带超时）；命令缺失或超时按 -1 处理。
 PROBE_TIMEOUT_SECONDS = 10.0
 _COMMAND_MISSING_EXIT = -1
 
@@ -74,7 +74,7 @@ def remote_listen_plan(
     """remote_enabled 下的追加监听计划：tailnet IPv4 与 host.tailscale_down 的 detail。
 
     detail 为 None 表示 Tailscale 在 Running；监听只在启动时定，Tailscale 之后
-    恢复要重启内核生效（docs/08），主回环监听不受影响。
+    恢复要重启内核生效（docs/07-行为-宿主与运维.md），主回环监听不受影响。
 
     Raises:
         ValueError: api.remote_enabled 不是布尔值。

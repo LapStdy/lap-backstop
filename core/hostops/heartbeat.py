@@ -1,7 +1,7 @@
 """核心心跳文件：原子写与陈旧度计算。
 
 核心按 ``[host].heartbeat_interval_seconds`` 周期写；看门狗判死只依赖文件存在、
-mtime 与内容里的 pid（docs/08 独立看门狗一节）。写法是同目录临时文件加
+mtime 与内容里的 pid（docs/07-行为-宿主与运维.md 独立看门狗一节）。写法是同目录临时文件加
 ``os.replace``：Windows 同卷替换是原子的，读者不会看到半截内容。
 """
 
@@ -16,7 +16,7 @@ HEARTBEAT_FILENAME = "core.heartbeat"
 
 
 class HeartbeatContent(TypedDict):
-    """心跳文件 schema（docs/08 独立看门狗一节的五个字段）。"""
+    """心跳文件 schema（docs/07-行为-宿主与运维.md 独立看门狗一节的五个字段）。"""
 
     pid: int
     started_at: str

@@ -1,4 +1,4 @@
-"""连通性自检：内核投递上下文与一次性测试投递（docs/06 测试连通性）。
+"""连通性自检：内核投递上下文与一次性测试投递（docs/04-契约-接口.md 测试通知渠道）。
 
 与常驻通知服务无关：不建线程、不落事件簿记，配置每次现读、改动立即生效。
 API 端点与 NotifyService.send_test 共用这一实现；build_kernel_delivery_context
@@ -89,9 +89,10 @@ def deliver_test_notification(
 
 
 def _redact_secrets(result: DeliveryResult, config: NotifyConfig) -> DeliveryResult:
-    """渠道应答可能原样回显请求内容；凭据按 docs/08 口径遮掉后再交给调用方。
+    """渠道应答可能原样回显请求内容；凭据按 docs/07-行为-宿主与运维.md 脱敏口径遮掉后再交给调用方。
 
-    URL（webhook、主题地址）脱敏为域名加前 6 位；密钥值整段遮蔽（docs/11 不回显）。
+    URL（webhook、主题地址）脱敏为域名加前 6 位；密钥值整段遮蔽
+    （docs/12-工程-宪法与规约.md 日志一节）。
     """
     detail = result.detail
     for url in (config.webhook, config.url):
@@ -105,7 +106,8 @@ def _redact_secrets(result: DeliveryResult, config: NotifyConfig) -> DeliveryRes
 
 
 def redacted_url(url: str) -> str:
-    """URL 脱敏：只保留来源（scheme://域名）与其后前 6 位，其余打码（docs/08 口径）。
+    """URL 脱敏：只保留来源（scheme://域名）与其后前 6 位，其余打码
+    （docs/07-行为-宿主与运维.md 外部报警的脱敏口径）。
 
     Args:
         url: 原始地址；不要求可解析，不可解析时按原文截取。

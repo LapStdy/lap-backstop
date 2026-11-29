@@ -1,7 +1,7 @@
 """lap-backstop 命令行入口：子命令分发、数据根解析与退出码常量。
 
 退出码集中定义：0 正常；1 一般失败；2 doctor 仅有 WARN；3 第二实例；
-4 端口冲突与 5 磁盘水位属于核心运行期退出码，由对应机制产生（docs/08）。
+4 端口冲突与 5 磁盘水位属于核心运行期退出码，由对应机制产生（docs/07-行为-宿主与运维.md）。
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def resolve_data_root() -> Path:
 
     优先级：显式 ``--data-root`` > ``LAP_BACKSTOP_DATA_ROOT`` > 源码取仓库内
     ``data\\`` / 打包取 exe 上三级的 ``data\\``。环境变量只收绝对路径：相对路径
-    随工作目录漂移，静默回退会把运行数据写到别的卷（docs/08「路径布局」）。
+    随工作目录漂移，静默回退会把运行数据写到别的卷（docs/07-行为-宿主与运维.md「路径布局」）。
     """
     override = os.environ.get(DATA_ROOT_ENV_VAR)
     if override is not None:
@@ -130,7 +130,8 @@ def _run_watchdog_check(data_root: Path) -> int:
 
 
 def _watchdog_check_inputs(data_root: Path) -> CheckInputs:
-    """看门狗检查的注入项：数值取 [host] 默认值，dead-man 挂真实传输与渠道（docs/08）。"""
+    """看门狗检查的注入项：数值取 [host] 默认值，dead-man 挂真实传输与渠道
+    （docs/07-行为-宿主与运维.md）。"""
     from core.clock import SystemClock
     from core.hostops import deadman
     from core.hostops.watchdog import CheckInputs, CheckPolicy, is_pid_alive
@@ -155,7 +156,7 @@ def _watchdog_check_inputs(data_root: Path) -> CheckInputs:
 
 
 def _run_backup(data_root: Path) -> int:
-    """每日备份：在线快照、配置导出与修剪（docs/08「备份与恢复」）。"""
+    """每日备份：在线快照、配置导出与修剪（docs/07-行为-宿主与运维.md「备份与恢复」）。"""
     from core.clock import SystemClock
     from core.hostops.doctor import DATABASE_FILENAME
     from storage import BackupError, create_snapshot, export_configs, open_database, prune_backups
@@ -190,7 +191,8 @@ def _run_backup(data_root: Path) -> int:
 
 
 def _run_evidence_mirror(data_root: Path) -> int:
-    """证据增量镜像：超阈值按 verdict 引用裁剪，失败写事件（docs/08「备份与恢复」）。"""
+    """证据增量镜像：超阈值按 verdict 引用裁剪，失败写事件
+    （docs/07-行为-宿主与运维.md「备份与恢复」）。"""
     from core.clock import SystemClock
     from core.hostops.doctor import DATABASE_FILENAME
     from core.hostops.evidence_mirror import (
@@ -247,14 +249,16 @@ def _record_mirror_failure(database_path: Path, error: Exception) -> None:
 
 
 def _run_db_check(data_root: Path) -> int:
-    """数据库检查：integrity_check 加迁移到当前版本（docs/08 恢复顺序第 4 步）。"""
+    """数据库检查：integrity_check 加迁移到当前版本
+    （docs/07-行为-宿主与运维.md 恢复顺序第 4 步）。"""
     from core.hostops.doctor import DATABASE_FILENAME
     from storage import MigrationError, migrate, open_database, verify_integrity
 
     database_path = data_root / DATABASE_FILENAME
     if not database_path.is_file():
         print(
-            f"库文件不存在，先把目标快照复制为 {database_path} 再检查（docs/08 恢复顺序）",
+            f"库文件不存在，先把目标快照复制为 {database_path} 再检查"
+            f"（docs/07-行为-宿主与运维.md 恢复顺序）",
             file=sys.stderr,
         )
         return EXIT_ERROR

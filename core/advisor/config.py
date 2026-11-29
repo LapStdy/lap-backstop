@@ -2,8 +2,8 @@
 
 解析除域名解析结果外是纯函数：输入 settings 快照，不写库、不起线程、不持锁；
 DNS 变化时非空 base_url 的公网判定可能不同。非法值统一抛 E_CONFIG_INVALID
-并在 message 点名 advisor.<键>（docs/11 配置）。未配置不是非法：enabled 但
-base_url/api_key/model 缺项时返回 configured=False，由调用方按 docs/04 降级
+并在 message 点名 advisor.<键>（docs/12-工程-宪法与规约.md 配置）。未配置不是非法：enabled 但
+base_url/api_key/model 缺项时返回 configured=False，由调用方按 docs/08-行为-AI介入.md 降级
 表记 advisor.disabled。
 """
 
@@ -157,7 +157,7 @@ def _number(settings: Mapping[str, Any], key: str) -> float:
 
 
 def _regions(settings: Mapping[str, Any]) -> tuple[tuple[int, int, int, int], ...]:
-    """禁止区域清单：JSON 数组解析为内部四元组序列（docs/04 安全）。"""
+    """禁止区域清单：JSON 数组解析为内部四元组序列（docs/08-行为-AI介入.md 安全）。"""
     key = FORBIDDEN_REGIONS_KEY
     value = _value(settings, key)
     if not isinstance(value, list):
@@ -184,7 +184,7 @@ def _region(item: Any, key: str) -> tuple[int, int, int, int]:
 
 
 def _check_base_url(base_url: str, resolve: Resolver | None) -> None:
-    """非空 base_url 必须是公网 http(s) 地址（docs/11 出站判定）；空串是未配置。
+    """非空 base_url 必须是公网 http(s) 地址（docs/12-工程-宪法与规约.md 出站判定）；空串是未配置。
 
     解析失败不算策略拒绝（reject_reason 返回 None），交给既有网络失败路径收口；
     地址形态连 urlsplit 都通不过时按非法配置收口，与统一错误契约同形。

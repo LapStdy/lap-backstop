@@ -1,7 +1,7 @@
 """Advisor 服务：预算、缓存、并发槽、校验、审计与事件的内核编排。
 
 调用按序收口：关闭即缺席、预算先于缓存、命中不计费、全局单并发槽、非法
-响应拒绝、真实调用必落审计；缺席四路径一律弃权且不抛异常（docs/04 五节）。
+响应拒绝、真实调用必落审计；缺席四路径一律弃权且不抛异常（docs/08-行为-AI介入.md 降级一节）。
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def reset_shared_runtime() -> None:
 
 @dataclass(frozen=True, slots=True)
 class _NeverCancelled:
-    """建议调用不响应运行取消：建议缺席与否不影响作业主路径（docs/04）。"""
+    """建议调用不响应运行取消：建议缺席与否不影响作业主路径（docs/08-行为-AI介入.md）。"""
 
     def is_cancelled(self) -> bool:
         return False
@@ -85,7 +85,7 @@ class AdvisorService:
 
     并发槽与缓存、降级计数都是进程级共享（模块级 ``_SLOT`` 与 ``_SHARED``），
     每请求新建实例的接线方式（A5）共享同一份运行时；槽覆盖从预算核对到
-    审计落盘的全程，各实例自带的连接访问因此严格串行（docs/04 并发/缓存）。
+    审计落盘的全程，各实例自带的连接访问因此严格串行（docs/08-行为-AI介入.md 预算与缓存）。
     """
 
     def __init__(

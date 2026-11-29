@@ -1,4 +1,4 @@
-"""doctor 第 15 项：库内监听配置的取值核对（docs/08 Tailscale 一节）。
+"""doctor 第 15 项：库内监听配置的取值核对（docs/07-行为-宿主与运维.md Tailscale 一节）。
 
 判定与保存期、启动期同源（core.listen_policy）；库读不出只 WARN 不抛异常——
 doctor 是只读报告工具，核对失败不给人错误信号比误报更糟，但不给启动路径添新面。
@@ -20,7 +20,7 @@ from core.listen_policy import (
 
 CHECK_NUMBER = 15
 CHECK_NAME = "API 监听配置"
-# 越界值的恢复动作（docs/08 单实例）：改回 127.0.0.1 或删除该键后重启内核。
+# 越界值的恢复动作（docs/07-行为-宿主与运维.md 单实例）：改回 127.0.0.1 或删除该键后重启内核。
 FIX_HINT = "改正或删除该键后重启内核"
 
 

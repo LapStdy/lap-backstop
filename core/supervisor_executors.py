@@ -1,7 +1,8 @@
 """Supervisor 的执行线程看护：登记派发、叫停置位、停机排水与宽限终止。
 
 Supervisor 只保留 tick 的推进顺序与调度决策；执行线程的登记与注销、取消标记的
-取放、收尾等待与强制终止归本模块（docs/08 停机与阶段边界、docs/11 并发）。执行
+取放、收尾等待与强制终止归本模块
+（docs/07-行为-宿主与运维.md 停机与阶段边界、docs/12-工程-宪法与规约.md 并发）。执行
 线程自开连接推进一次运行，意外异常在此兜底记账并就地收口，不冒泡进 tick。
 """
 
@@ -86,7 +87,7 @@ class ExecutorSupervision:
         )
 
     def launch(self, run_id: str, keep_warm: int) -> None:
-        """为运行登记并派一个执行线程：tick 只登记与启动，不等执行（docs/08）。
+        """为运行登记并派一个执行线程：tick 只登记与启动，不等执行（docs/07-行为-宿主与运维.md）。
 
         Raises:
             RuntimeError: 线程无法启动，属程序错误，交上层按退出处置。
@@ -98,7 +99,8 @@ class ExecutorSupervision:
         self._spawn_executor(run_id, keep_warm, cancel)
 
     def join(self, timeout_seconds: float, *, abort_grace_seconds: float = 0.0) -> None:
-        """等待全部执行线程收尾；宽限到点仍未收尾的，先强制终止其 worker（docs/08）。
+        """等待全部执行线程收尾；宽限到点仍未收尾的，先强制终止其 worker
+        （docs/07-行为-宿主与运维.md）。
 
         serve 循环退出前的收口点：线程各自持有连接与租约收尾口径，这里只等与终止
         worker 进程，不动数据库里的运行状态。宽限期内自己收尾的线程不碰 worker；
@@ -150,7 +152,7 @@ class ExecutorSupervision:
     def _force_abort(self, stuck_run_ids: Sequence[str]) -> None:
         """强制终止承载在途调用的 worker，让卡死的调用立即失败返回。
 
-        只在停机收尾路径发生：非停机的退场不终止 worker（docs/08）；解析、终止与
+        只在停机收尾路径发生：非停机的退场不终止 worker（docs/07-行为-宿主与运维.md）；解析、终止与
         记账在 supervisor_shutdown。运行状态、租约与收尾事件都归执行线程，这里不碰。
         """
         if not stuck_run_ids or not self._shutdown():
@@ -202,7 +204,8 @@ class ExecutorSupervision:
             raise
 
     def _run_executor(self, run_id: str, keep_warm: int, cancel: CancelFlag) -> None:
-        """执行线程主体：自开连接推进一次运行，收尾时归还标记与登记（docs/11 并发）。
+        """执行线程主体：自开连接推进一次运行，收尾时归还标记与登记
+        （docs/12-工程-宪法与规约.md 并发）。
 
         执行内的意外异常在此兜底：记账并就地收口，仍执行中的运行按 E_INTERNAL 落
         失败；收口不冒泡进 tick，也不让核心退出（docs/09 崩溃恢复）。

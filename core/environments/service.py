@@ -25,7 +25,8 @@ from storage.repositories.environments import EnvironmentRepository, Environment
 from storage.repositories.events import EventLog
 from storage.repositories.leases import LeaseRepository
 
-# 跨连接写环境状态的输家证据：先提交者赢，输家丢弃本次写入（docs/11 并发与超时）。
+# 跨连接写环境状态的输家证据：先提交者赢，输家丢弃本次写入
+# （docs/12-工程-宪法与规约.md 并发与超时）。
 ENV_ACTION_CONFLICT: Final[str] = "core.env_action_conflict"
 
 
@@ -191,7 +192,7 @@ class EnvironmentService:
     ) -> PhaseResult:
         """清理环境：按保温策略回到 ready 或 off。
 
-        以发起插件调用前读到的环境行为仲裁基准（docs/11 并发与超时）：调用期间
+        以发起插件调用前读到的环境行为仲裁基准（docs/12-工程-宪法与规约.md 并发与超时）：调用期间
         前置状态被其它连接先提交时丢弃本次状态与保温写入，只记一条
         core.env_action_conflict，按 ``E_ENV_NOT_READY`` 失败结果收口，不向调用方
         抛状态冲突异常。
@@ -229,7 +230,7 @@ class EnvironmentService:
     def warm(self, call: EnvironmentCall, *, minutes: int) -> PhaseResult:
         """维持保温：只在已就绪的环境上生效，写 warm_until。
 
-        以发起插件调用前读到的环境行为仲裁基准（docs/11 并发与超时）：调用期间
+        以发起插件调用前读到的环境行为仲裁基准（docs/12-工程-宪法与规约.md 并发与超时）：调用期间
         前置状态被其它连接先提交时丢弃本次写入（成功路径的 warm_until 与失败路径
         的 failed），只记一条 core.env_action_conflict，按 ``E_ENV_NOT_READY`` 失败
         结果收口，不向调用方抛状态冲突异常。
@@ -299,7 +300,7 @@ class EnvironmentService:
 
         前置在插件调用期间被其它连接先提交时丢弃 failed 写入，返回
         ``E_ENV_NOT_READY`` 失败结果（detail 带前置变化与 provider 原错误码），
-        终态保持赢家状态；前置未变但状态机拒绝时原样上抛（docs/11 并发与超时）。
+        终态保持赢家状态；前置未变但状态机拒绝时原样上抛（docs/12-工程-宪法与规约.md 并发与超时）。
         """
         try:
             self._writer.apply(
@@ -323,7 +324,7 @@ class EnvironmentService:
 class _StateWriter:
     """环境状态写入与跨连接仲裁：读、判迁移、写状态与事件在同一事务内完成。
 
-    事务内重读与前置不符说明另一连接先提交（docs/11 并发与超时），按先提交者赢
+    事务内重读与前置不符说明另一连接先提交（docs/12-工程-宪法与规约.md 并发与超时），按先提交者赢
     丢弃本次写：只写一条 core.env_action_conflict，不写状态与 env.state.changed。
     冲突证据与判定同事务落盘，异常在事务提交后抛出。
     """

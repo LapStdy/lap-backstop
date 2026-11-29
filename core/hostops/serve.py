@@ -1,6 +1,6 @@
 """serve 外壳：单实例启动序、核心装配、Supervisor tick 循环与停机收尾。
 
-启动序固定为互斥量→锁文件→数据库与迁移→通知清扫→启动扫描（docs/08 单实例一节）。
+启动序固定为互斥量→锁文件→数据库与迁移→通知清扫→启动扫描（docs/07-行为-宿主与运维.md 单实例一节）。
 硬杀留下的锁文件不清理，由互斥量兜底、下次启动覆盖。注入项与停机信号注册在
 serve_options，心跳写入件与在途运行口径在 serve_loop，API 挂载在 serve_api，
 启动事件在 serve_events。
@@ -57,11 +57,11 @@ from core.supervisor import Supervisor
 from storage import BackupError, MigrationError, migrate, open_database
 from storage.defaults import default
 
-# 停机与循环退出时等待执行线程的上限：等待有界，超时按下次启动回收（docs/08）；
+# 停机与循环退出时等待执行线程的上限：等待有界，超时按下次启动回收（docs/07-行为-宿主与运维.md）；
 # 不做成配置键，把收尾时限留在代码里。
 _EXECUTOR_JOIN_SECONDS = 60.0
 # 停机收尾的强制终止宽限：执行线程超过它仍未收尾，才结束承载在途调用的 worker
-# 子进程树（docs/08 停机与阶段边界）；同样留在代码里，不做成配置键。
+# 子进程树（docs/07-行为-宿主与运维.md 停机与阶段边界）；同样留在代码里，不做成配置键。
 _EXECUTOR_ABORT_GRACE_SECONDS = 30.0
 _HEARTBEAT_INTERVAL = timedelta(seconds=int(default("host", "heartbeat_interval_seconds")))
 
@@ -97,7 +97,7 @@ class ServeLoop:
         """循环到停机信号、tick 上限或磁盘 critical；正常路径返回 0，磁盘水位返回 5。
 
         退出前按模块上限等待执行线程收尾：超时的线程不再等待，运行状态与租约留给
-        下次启动回收（docs/08 停机与阶段边界）。
+        下次启动回收（docs/07-行为-宿主与运维.md 停机与阶段边界）。
         """
         ticks = 0
         while not self._options.stop.is_set() and (
@@ -249,7 +249,7 @@ def _run_core(data_root: Path, options: ServeOptions, started_at: datetime) -> i
         assert parts.loop is not None
         return parts.loop.run()
     except BackupError as error:
-        # 迁移前快照是强制前置（docs/08）：快照失败则不迁移，拒绝启动。
+        # 迁移前快照是强制前置（docs/07-行为-宿主与运维.md）：快照失败则不迁移，拒绝启动。
         options.log.error({"event": "serve.migrate_snapshot_failed", "error": str(error)})
         return EXIT_ERROR
     except (OSError, sqlite3.Error, MigrationError) as error:
@@ -266,7 +266,7 @@ def _run_core(data_root: Path, options: ServeOptions, started_at: datetime) -> i
 def _assemble_core(data_root: Path, options: ServeOptions, parts: _CoreParts) -> int | None:
     """按启动序装配核心部件；返回挂载早退的退出码，None 表示循环可跑。
 
-    部件随装随填：中途失败时收尾只回收已打开的资源（docs/08 停机与阶段边界）。
+    部件随装随填：中途失败时收尾只回收已打开的资源（docs/07-行为-宿主与运维.md 停机与阶段边界）。
     """
     database = data_root / DATABASE_FILENAME
     parts.connection = open_database(database)
@@ -298,7 +298,7 @@ def _assemble_core(data_root: Path, options: ServeOptions, parts: _CoreParts) ->
 def _build_notify(
     connection: sqlite3.Connection, data_root: Path, options: ServeOptions
 ) -> NotifyService:
-    """通知服务：启动清扫在先，游标定桩在后（docs/08 通知账目口径）。"""
+    """通知服务：启动清扫在先，游标定桩在后（docs/07-行为-宿主与运维.md 通知账目口径）。"""
     # 上次进程硬杀遗留的 pending 通知先落终态：账目中间态不跨进程，也不流进本次投递历史。
     sweep_pending_notifications(connection, options.clock, log=options.log)
     # 通知游标在启动扫描与启动事件落库之前定桩：崩溃收尾（运行置 unknown）与
@@ -312,7 +312,7 @@ def _build_notify(
 
 
 def _build_plugin_host(data_root: Path, options: ServeOptions) -> RpcPluginHost:
-    """插件宿主：插件根取自注入项或 data 同级（docs/08 路径布局）。"""
+    """插件宿主：插件根取自注入项或 data 同级（docs/07-行为-宿主与运维.md 路径布局）。"""
     plugins_root = _plugins_root(data_root, options)
     return RpcPluginHost(plugins_root, installed_plugin_ids(plugins_root), log=options.log)
 

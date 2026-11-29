@@ -1,6 +1,7 @@
 """停机收尾的强制终止件：结束承载卡死调用的 worker 进程树并落账。
 
-时机与「是否停机」的判断在 ``Supervisor.join_executors``（docs/08 停机与阶段边界）；
+时机与「是否停机」的判断在 ``Supervisor.join_executors``
+（docs/07-行为-宿主与运维.md 停机与阶段边界）；
 这里只做动作：解析卡死运行对应的插件、调用注入的终止入口、落一条 ERROR 日志与一条
 全局事件 ``serve.shutdown_force_abort``。解不出插件的运行跳过终止，仍在账目里留
 run_id，等待上限兜底。

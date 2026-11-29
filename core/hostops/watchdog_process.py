@@ -53,7 +53,7 @@ def is_pid_alive(pid: int) -> bool:
 
 
 def _acquire_watchdog_mutex(name: str) -> int | None:
-    """取看门狗互斥量；被占返回 None（重复触发按 docs/08 单实例一节退 0）。"""
+    """取看门狗互斥量；被占返回 None（重复触发按 docs/07-行为-宿主与运维.md 单实例一节退 0）。"""
     handle = _kernel32.CreateMutexW(None, False, name)
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())

@@ -1,6 +1,6 @@
 r"""app 版本目录：布局推导、升级目标校验、current 联接与保留清理。
 
-布局契约见 docs/08「路径布局」与「升级与回滚」：版本目录在
+布局契约见 docs/07-行为-宿主与运维.md「路径布局」与「升级与回滚」：版本目录在
 app\releases\<version>\，app\current 是指向它的目录联接，data\ 与 plugins\ 不随
 切换移动。联接只是名字，重建幂等；保留清理按目录修改时间从最旧删，正在使用
 与回滚目标等受保护目录永不删。
@@ -23,7 +23,7 @@ APP_DIRNAME = "app"
 CURRENT_DIRNAME = "current"
 RELEASES_DIRNAME = "releases"
 CORE_EXE_NAME = "lap-backstop.exe"
-# 升级成功后版本目录的保留份数（docs/08 版本保留）。
+# 升级成功后版本目录的保留份数（docs/07-行为-宿主与运维.md 版本保留）。
 KEEP_RELEASES = 3
 # 版本目录名形状与 scripts/build_app.py 一致：目录名直接充当版本号。
 VERSION_PATTERN = re.compile(r"[0-9A-Za-z._-]+")
@@ -53,7 +53,7 @@ class UpgradePlan:
 
 
 def layout(data_root: Path) -> UpgradeLayout:
-    """由数据根推出升级涉及的固定路径（docs/08 路径布局：app 与 data 同级）。"""
+    """由数据根推出升级涉及的固定路径（docs/07-行为-宿主与运维.md 路径布局：app 与 data 同级）。"""
     app_dir = data_root.parent / APP_DIRNAME
     return UpgradeLayout(
         data_root=data_root,

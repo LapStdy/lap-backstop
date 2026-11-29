@@ -30,7 +30,7 @@ _CALLBACK_TIMEOUT_SECONDS: Final = 30.0
 
 
 class _ProcessClock:
-    """worker 内的时钟：系统 UTC 与单调秒；虚拟时钟不跨进程（docs/08）。"""
+    """worker 内的时钟：系统 UTC 与单调秒；虚拟时钟不跨进程（docs/07-行为-宿主与运维.md）。"""
 
     def monotonic(self) -> float:
         return time.monotonic()

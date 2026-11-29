@@ -20,17 +20,18 @@ from storage.repositories.job_runs import (
     StateChange,
 )
 
-# docs/08 磁盘三级水位的字节阈值真源：warn 告警、guard 拒建、critical 停机。
+# docs/07-行为-宿主与运维.md 磁盘三级水位的字节阈值真源：warn 告警、guard 拒建、critical 停机。
 DISK_WARN_BYTES = 5 * 1024**3
 DISK_GUARD_BYTES = 2 * 1024**3
 DISK_CRITICAL_BYTES = 500 * 1024**2
 
-# 停机收尾与用户取消共用 run.interrupted，靠 reason 区分（docs/04-契约-接口.md、docs/08）。
+# 停机收尾与用户取消共用 run.interrupted，靠 reason 区分
+# （docs/04-契约-接口.md、docs/07-行为-宿主与运维.md）。
 SHUTDOWN_REASON = "shutdown"
 
 
 class DiskFullError(JobRunError):
-    """磁盘可用空间低于 2 GB 守护线，拒绝创建新运行（docs/08）。"""
+    """磁盘可用空间低于 2 GB 守护线，拒绝创建新运行（docs/07-行为-宿主与运维.md）。"""
 
     code = "E_DISK"
 
@@ -77,7 +78,8 @@ class JobRunService:
             (记录, 是否新建)；重复发生点命中幂等键时返回既有记录与 False。
 
         Raises:
-            DiskFullError: 新建时磁盘低于 2 GB 守护线，本次插入整笔回滚（docs/08）。
+            DiskFullError: 新建时磁盘低于 2 GB 守护线，本次插入整笔回滚
+            （docs/07-行为-宿主与运维.md）。
         """
         with transaction(self._connection):
             record, created = self._runs.create_or_get(run)

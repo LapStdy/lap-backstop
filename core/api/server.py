@@ -38,9 +38,9 @@ DEFAULT_PORT = 8787
 MAX_BODY_BYTES = 1_000_000
 # 拒收时排空正文的量级：覆盖常见失控客户端，再大按断连处理。
 MAX_DRAIN_BYTES = 4 * MAX_BODY_BYTES
-# 空闲连接读超时：挂住的连接不长期占线程（docs/11 并发与超时）。
+# 空闲连接读超时：挂住的连接不长期占线程（docs/12-工程-宪法与规约.md 并发与超时）。
 REQUEST_TIMEOUT_SECONDS = 30.0
-# 文件应答的读写块：大证据逐块过网，不整读进内存（docs/11 外部调用·文件）。
+# 文件应答的读写块：大证据逐块过网，不整读进内存（docs/12-工程-宪法与规约.md 外部调用·文件）。
 FILE_CHUNK_BYTES = 64 * 1024
 # 服务循环的唤醒间隔：停机事件最多延迟这么久被看到。
 POLL_INTERVAL_SECONDS = 0.25
@@ -70,7 +70,7 @@ class ApiOptions:
 
 class _ApiHttpServer(ThreadingHTTPServer):
     # Windows 的 SO_REUSEADDR 允许绑到别人正在监听的端口上，端口冲突会静默接管；
-    # 关掉它，占用才表现为绑定失败（docs/08 退出码 4 的判定前提）。
+    # 关掉它，占用才表现为绑定失败（docs/07-行为-宿主与运维.md 退出码 4 的判定前提）。
     allow_reuse_address = False
 
 
@@ -145,7 +145,7 @@ def start_api_server(
     """从既有连接引导并启动独立 API 服务，返回可停机的服务句柄。
 
     主地址绑定失败抛 OSError，由调用方按退出码口径处置；追加地址绑定失败
-    只记日志跳过，不拖垮已成功的主监听（docs/08 Tailscale 一节）。
+    只记日志跳过，不拖垮已成功的主监听（docs/07-行为-宿主与运维.md Tailscale 一节）。
 
     Raises:
         ValueError: 传入的是内存或临时数据库；API 需要能跨线程打开的文件库。

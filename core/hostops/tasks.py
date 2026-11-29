@@ -1,6 +1,6 @@
 r"""计划任务定义：XML 生成、落盘与 schtasks 注册。
 
-四个任务按 docs/08 计划任务一节：触发器与动作固定，实例策略「不启动新实例」、
+四个任务按 docs/07-行为-宿主与运维.md 计划任务一节：触发器与动作固定，实例策略「不启动新实例」、
 不限运行时长、不关 AC 电源条件都写进 XML 字段。任务以 XML 导入，文件留在
 ``data\host\tasks\`` 供比对与重建；备份每日 04:00、证据镜像每周日 04:30 注册；
 预热没有计划任务，由调度在 ``preheat_minutes`` 之前建运行完成。
@@ -25,7 +25,7 @@ TASK_EVIDENCE_MIRROR = "lap-backstop-evidence-mirror"
 # 注册结果的落点事件（docs/04-契约-接口.md host.event 取值表）；serve 启动与本端点共用。
 TASKS_REGISTERED_EVENT = "host.tasks_registered"
 
-# 注册清单：动作只依赖本命令行（docs/08 计划任务一节）。
+# 注册清单：动作只依赖本命令行（docs/07-行为-宿主与运维.md 计划任务一节）。
 REGISTERED_TASKS = (TASK_CORE, TASK_WATCHDOG, TASK_BACKUP, TASK_EVIDENCE_MIRROR)
 
 # schtasks 偶发慢盘会到秒级；注册发生在 serve 启动路径上，超时按失败处理可重试。
@@ -276,8 +276,8 @@ def startup_actions(data_root: Path) -> dict[str, TaskAction]:
     r"""按运行形态取注册动作：打包件指向自身 exe，源码直跑指向当前解释器。
 
     两种形态都把数据根显式写进动作：exe 落在哪一卷不再决定运行数据写哪一卷
-    （docs/08「路径布局」）。打包件就位前（app\current 布局），源码形态用于
-    开发联调；两种形态的任务动作只有这一处定义（docs/08 独立看门狗一节：
+    （docs/07-行为-宿主与运维.md「路径布局」）。打包件就位前（app\current 布局），源码形态用于
+    开发联调；两种形态的任务动作只有这一处定义（docs/07-行为-宿主与运维.md 独立看门狗一节：
     启动参数与环境只有一处定义）。
     """
     root = str(data_root.resolve())

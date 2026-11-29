@@ -243,7 +243,8 @@ class ApiApp:
             self._log.error({"event": "api.storage_error", "error": str(error)})
             return error_response(ErrorCode.STORAGE, "数据库读写失败")
         except Exception as error:
-            # 堆栈与原始错误只进日志；界面只看到人话与错误码（docs/11 日志一节）。
+            # 堆栈与原始错误只进日志；界面只看到人话与错误码
+            # （docs/12-工程-宪法与规约.md 错误一节）。
             self._log.error({"event": "api.internal_error", "error": repr(error)})
             return error_response(ErrorCode.INTERNAL, "未分类内部错误，详情见日志")
 

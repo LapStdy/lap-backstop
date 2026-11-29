@@ -47,7 +47,7 @@ def body_object(ctx: RequestCtx) -> dict[str, Any]:
 
 
 def plugins_root(ctx: RequestCtx) -> Path:
-    """插件根目录：与 data 同级（docs/08 路径布局）。
+    """插件根目录：与 data 同级（docs/07-行为-宿主与运维.md 路径布局）。
 
     与 hostops.serve_events._plugins_root 的缺省口径一致；API 侧拿不到
     ServeOptions 的显式覆盖，那种部署下包内 schema 读不到，会回退登记行。
