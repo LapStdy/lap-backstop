@@ -5,4 +5,4 @@
 
 test_cases = 2123
 maa_version = "6.23.1"
-gate_axes = 9
+gate_axes = 10
