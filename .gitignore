@@ -23,6 +23,9 @@ logs/
 .mypy_cache/
 .ruff_cache/
 
+# DSH 工作树池：检出副本不是仓库内容，结构与交付物检查同样跳过它
+.agents/
+
 .dsh-pilot/
 
 # MAA 会话标记（运行期产物）
