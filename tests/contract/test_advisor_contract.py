@@ -1,6 +1,6 @@
 """Advisor 契约：请求/响应字段与 RunContext 网关协议。
 
-字段口径的真源是 docs/04 的输入与输出契约、docs/05 的 RunContext 一节。
+字段口径的真源是 docs/08-行为-AI介入.md 的输入与输出契约、docs/05 的 RunContext 一节。
 """
 
 from __future__ import annotations

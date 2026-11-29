@@ -404,7 +404,8 @@ def test_log_line_has_documented_fields(tmp_path: Path) -> None:
 
 
 def test_append_log_writes_documented_fields_byte_for_byte(tmp_path: Path) -> None:
-    """age 与 pid 有无共四种固定输入：写盘行与字段顺序逐字节符合 docs/08 记录一节。"""
+    """age 与 pid 有无共四种固定输入：写盘行与字段顺序逐字节符合
+    docs/07-行为-宿主与运维.md 记录一节。"""
     path = tmp_path / "logs" / watchdog.LOG_FILENAME
     cases = [
         (10.0, 101, watchdog.ACTION_NONE),

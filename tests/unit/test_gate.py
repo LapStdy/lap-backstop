@@ -1,6 +1,6 @@
 """gate 命令清单用例：契约检查与生成物一致性并入统一门禁。
 
-判据是 docs/13 门禁一节的命令清单：九条命令按文档给出的顺序合并进
+判据是 docs/13-工程-门禁与交付.md 门禁一节的命令清单：九条命令按文档给出的顺序合并进
 commands()，其中 check_contracts 检查 docs 对契约的重复定义、gen_docs
 --check 检查 docs/_generated 生成物与代码事实一致、check_structure 检查
 结构上限，三者都排在 check_artifacts 之前；命令里出现的仓库脚本必须真实存在，

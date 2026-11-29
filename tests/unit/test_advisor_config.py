@@ -1,4 +1,4 @@
-"""advisor.* 配置解析：缺省关闭、逐键覆盖、非法拒绝点名键、公网判定（docs/04）。"""
+"""advisor.* 配置解析：缺省关闭、逐键覆盖、非法拒绝点名键、公网判定（docs/08-行为-AI介入.md）。"""
 
 from __future__ import annotations
 

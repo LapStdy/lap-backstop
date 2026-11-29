@@ -1,4 +1,4 @@
-"""启动校时：w32tm 假执行器、偏移解析与补跑暂停决策（docs/08 时钟与 NTP）。"""
+"""启动校时：w32tm 假执行器、偏移解析与补跑暂停决策（docs/07-行为-宿主与运维.md 时钟与 NTP）。"""
 
 from __future__ import annotations
 

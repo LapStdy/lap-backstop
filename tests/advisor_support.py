@@ -58,7 +58,7 @@ _BASE_USAGE: dict[str, object] = {
 
 
 def screen_triage_result(**overrides: Any) -> dict[str, Any]:
-    """docs/04 分诊形态的最小合法 result；按用例需要覆盖字段。"""
+    """docs/08-行为-AI介入.md 分诊形态的最小合法 result；按用例需要覆盖字段。"""
     result: dict[str, Any] = {
         "observation": "活动公告弹窗，右下角有确认按钮",
         "diagnosis": "固定弹窗挡路",
@@ -106,12 +106,12 @@ def ok_response(**overrides: Any) -> AdvisorResponse:
 
 
 def error_response(**overrides: Any) -> AdvisorResponse:
-    """docs/04 error 形态：result 只带 reason，置信 0；按用例覆盖字段。"""
+    """docs/08-行为-AI介入.md error 形态：result 只带 reason，置信 0；按用例覆盖字段。"""
     return replace(_ERROR_RESPONSE, **overrides)
 
 
 def abstain_response(call_id: str = "call-1") -> AdvisorResponse:
-    """docs/04 abstain 形态：置信 0、空结果。"""
+    """docs/08-行为-AI介入.md abstain 形态：置信 0、空结果。"""
     return AdvisorResponse(
         status=AdvisorStatus.ABSTAIN,
         confidence=0.0,

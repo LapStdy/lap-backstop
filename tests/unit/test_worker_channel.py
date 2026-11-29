@@ -458,6 +458,6 @@ def test_emit_rejects_events_outside_contract(
 
 
 def test_channel_module_stays_within_line_limit() -> None:
-    """门面模块行数钉在 docs/11 的 500 行上限内。"""
+    """门面模块行数钉在 docs/12-工程-宪法与规约.md 的 500 行上限内。"""
     lines = Path(channel_module.__file__).read_text(encoding="utf-8").splitlines()
     assert len(lines) <= 500, f"channel.py 现有 {len(lines)} 行，超过上限 500"

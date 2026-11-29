@@ -1,6 +1,6 @@
 r"""build_app 布局用例：版本目录、current 联接、幂等与 data/plugins 隔离。
 
-判据来自 docs/08「路径布局」「升级与回滚」：exe 直接位于版本目录根，
+判据来自 docs/07-行为-宿主与运维.md「路径布局」「升级与回滚」：exe 直接位于版本目录根，
 app\current 是指向最新版本目录的联接，构建只写 app\ 与 build\。PyInstaller
 真实打包不进单测，runner 注入按命令清单造出 onedir 假产物。
 """

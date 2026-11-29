@@ -1,4 +1,5 @@
-"""tailscale 状态解析：serve 启动监听集合与 doctor 自检共用同一口径（docs/08）。"""
+"""tailscale 状态解析：serve 启动监听集合与 doctor 自检共用同一口径
+（docs/07-行为-宿主与运维.md）。"""
 
 from __future__ import annotations
 

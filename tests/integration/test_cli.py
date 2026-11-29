@@ -1,4 +1,4 @@
-"""core.__main__ 的 backup 与 db check：在真实库文件上按 docs/08 的口径运行。"""
+"""core.__main__ 的 backup 与 db check：在真实库文件上按 docs/07-行为-宿主与运维.md 的口径运行。"""
 
 from __future__ import annotations
 

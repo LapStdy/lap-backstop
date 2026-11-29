@@ -1,4 +1,5 @@
-"""serve 挂载 API：token 自生成、监听集合、端口冲突退 4 与端点冒烟（docs/08 单实例）。"""
+"""serve 挂载 API：token 自生成、监听集合、端口冲突退 4 与端点冒烟
+（docs/07-行为-宿主与运维.md 单实例）。"""
 
 from __future__ import annotations
 
@@ -171,7 +172,7 @@ def test_token_generated_when_missing_and_api_accepts_it(tmp_path: Path) -> None
     assert "serve.token_generated" in logger.events()
     token = stored_token(root)
     assert token is not None
-    # token 值不进任何日志行（docs/11）
+    # token 值不进任何日志行（docs/12-工程-宪法与规约.md）
     assert all(token not in json.dumps(line, ensure_ascii=False) for line in logger.lines)
 
 

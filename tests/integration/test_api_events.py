@@ -1,4 +1,5 @@
-"""SSE 事件流：/api/v1/events 的帧格式、事件 id、断线续传与 reset（docs/12 SSE 一节）。"""
+"""SSE 事件流：/api/v1/events 的帧格式、事件 id、断线续传与 reset
+（docs/13-工程-门禁与交付.md SSE 一节）。"""
 
 from __future__ import annotations
 
