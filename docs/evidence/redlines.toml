@@ -2,6 +2,6 @@
 # 门禁只允许下降：current > recorded 即失败，下降后手工下调本文件。
 # 条目名对应 scripts/check_doc_redlines.py 的 CHECKS。
 
-nature = 28
+nature = 27
 single_source = 2
-bare_numbers = 71
+bare_numbers = 63
