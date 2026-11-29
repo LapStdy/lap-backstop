@@ -58,13 +58,14 @@
 2. 根文件只允许 `README.md`、`AGENTS.md`、`.gitignore`、`LICENSE`、`pyproject.toml`、`.importlinter`、`structure-allow.txt`、`TASKS.md`、`DEBT.md`；`assets/` 与 `NOTICE` 是经 [ADR 0018](docs/adr/0018-项目根资产与第三方声明.md) 记录的项目例外。
 3. 新增顶层目录或根文件类型先写 ADR 再动手；落位拿不准查 `rules/project-structure.md` 的决策表，不先建目录。
 4. `scripts/` 只放平铺、零依赖、可用 `--help` 说明用法的单文件工具；`docs/` 根只放 `.md`，ADR 放 `docs/adr/` 并按 `NNNN-短名.md` 编号。
+5. 白名单由门禁轴 `python scripts/check_project_structure.py .` 机械检查：顶层目录与根文件、ADR 命名与编号、`scripts/` 平铺；白名单外的顶层目录或根文件直接判门禁红，新增白名单项先写 ADR，再改检查器的例外表。
 
 ## 完成判据（硬规则）
 
 完成 ＝ 项目门禁一条命令退出码 0，不由感觉判定。
 
 1. 门禁：`python scripts/gate.py`，按改动面自动选轴——纯文档跑文档对账、脚本改动跑单元层、代码改动跑 import 闭包命中的用例、判不出一律全量；红了先判假红（单例复跑通过 + 整包全绿），能复现的失败才算缺陷，假红与真红判据见 `rules/gates.md`。
-2. 结构：函数 50 行、参数 4 个、类 300 行、模块 500 行由门禁的结构轴 `python scripts/check_structure.py . --allow structure-allow.txt` 机械检查，函数行数含装饰器行；允许清单是仓库根 `structure-allow.txt`，只缩不涨，新增条目先在状态页技术债一节记账。
+2. 结构：规模上限（函数 50 行、参数 4 个、类 300 行、模块 500 行）由 `python scripts/check_structure.py . --allow structure-allow.txt` 机械检查，函数行数含装饰器行；允许清单是仓库根 `structure-allow.txt`，只缩不涨，新增条目先在状态页技术债一节记账。项目结构白名单由第二条结构轴 `python scripts/check_project_structure.py .` 机械检查：顶层目录与根文件、ADR 命名与编号、`scripts/` 平铺，跳过表与 ADR 0018 的例外见该脚本。
 3. 交付物：`python scripts/check_artifacts.py .`；WARN 不阻断，但交付前同样清零；确属误报在该行加 `artifact-check: ignore`。
 4. 回复正文报两行：`门禁：PASS（N 条轴，模式 X）` 与 `交付物检查：PASS（N 个文件）`。交付与推送前另跑 `python scripts/gate.py --full` 并报它的结论，分档绿灯不能替代全量。
 5. 跑门禁前关掉 MuMu 与游戏，实例开着会把 pytest 顶到单条 900 秒上限；`--full` 在本机空闲窗口实测约 4 分钟（pytest 168–222 秒 / 2,123 例，分档纯文档约 3 秒），全量放后台跑，只读一行状态文件。跑之前把 `TMP`/`TEMP` 指到仓外：本机默认临时目录在 `D:\lap-work`（本身是 git 仓），指进去会让整包 pytest 慢到三倍以上，并让 `scripts/install_git_hooks.py` 的用例误判仓库根、把 git hook 装到错的位置。日志 30 秒不写且 python 进程 CPU 近零即判假死，清进程后重跑。
@@ -90,7 +91,7 @@
 - 规范与技能的唯一源是 GitHub `LapStdy/lap-skills-rules`；本机技能装在 `~/.dsh/skills/`，从仓库安装，不手工改安装副本。
 - 安装或挪动技能后核对 `~/.dsh/skills`（启用）与 `~/.dsh/skills-disabled`（停用）；会话技能目录里缺的技能，先查是不是被停用了，不假设它不存在。
 - 写技能、安装技能或调整项目结构前，先读仓库 `rules/skills.md` 与 `rules/project-structure.md`。
-- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与九条轴，不用模板替换。
+- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与十条轴，不用模板替换。
 
 ## 收尾自检（每次交付文件后、回复之前）
 
