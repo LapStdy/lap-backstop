@@ -47,7 +47,7 @@ def export_configs(
 ) -> ExportResult:
     """把平台配置导出为带时间戳的 JSON：settings 全量、plugins 概要。
 
-    docs/08 的备份内容：settings 键值全量、plugins 只含 id、版本与启用
+    docs/07-行为-宿主与运维.md 的备份内容：settings 键值全量、plugins 只含 id、版本与启用
     状态；收集口径见 storage.repositories.config_export，密钥键不入导出。
 
     Args:

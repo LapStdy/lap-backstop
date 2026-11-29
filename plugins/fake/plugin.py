@@ -338,7 +338,7 @@ def _abstain_response(call_id: str) -> AdvisorResponse:
 
 
 def _screen_triage_result() -> dict[str, Any]:
-    """docs/04 screen_triage 的合法形状；每次调用新建，不共享可变载荷。"""
+    """docs/08-行为-AI介入.md screen_triage 的合法形状；每次调用新建，不共享可变载荷。"""
     return {
         "observation": "活动公告弹窗，右下角有确认按钮",
         "diagnosis": "固定弹窗挡路",

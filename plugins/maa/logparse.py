@@ -7,7 +7,7 @@ SanityBeforeStage 理智采样；任务链信号只供观测，AllTasksCompleted
 同样触发，不作为完成依据（docs/arknights/00）。
 
 时间戳取自行首：gui.log 是裸时间戳，asst.log 带方括号前缀。MAA 写本地
-墙钟时间且不带时区标记，按宿主本地时区补全（docs/11：不外传 naive
+墙钟时间且不带时区标记，按宿主本地时区补全（docs/12-工程-宪法与规约.md：不外传 naive
 datetime）。读取只消费完整行，尾部半行留到下一轮；文件变短视为滚动或
 截断，偏移归零重读。滚动检测只认「文件变短」：新文件在两次轮询之间
 长过旧偏移时识别不出，Windows 下没有稳定 inode 可供比对。解码坏字节

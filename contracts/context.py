@@ -58,7 +58,7 @@ class AdvisorGateway(Protocol):
     """内核持有的 Advisor 网关：插件经 ctx.advisor 调用，未启用为 None。
 
     与 abilities.Advisor（插件实现的能力协议）方向相反：能力由插件实现、
-    内核调用；网关由内核实现、插件调用。输入输出契约见 docs/04。
+    内核调用；网关由内核实现、插件调用。输入输出契约见 docs/08-行为-AI介入.md。
     """
 
     def advise(self, request: AdvisorRequest) -> AdvisorResponse:
