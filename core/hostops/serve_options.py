@@ -17,7 +17,7 @@ from types import FrameType
 
 from contracts import Clock, Logger
 from core.clock import SystemClock
-from core.hostops import tailscale, tasks, timesync
+from core.hostops import instance, tailscale, tasks, timesync
 from core.hostops.doctor import RegistryGet, registry_get
 from core.logging import NullLogger
 
@@ -48,6 +48,8 @@ class ServeOptions:
     # None 时由 Supervisor 自算数据根所在卷的真实值，生产行为不变。
     disk_free: Callable[[], int | None] | None = None
     on_api_listening: Callable[[str, int], None] | None = None
+    # 单实例互斥量名：生产取 instance.MUTEX_NAME；测试注入带 pid 的测试名，不占生产名。
+    mutex_name: str = instance.MUTEX_NAME
 
 
 def install_stop_handlers() -> threading.Event:

@@ -24,6 +24,7 @@ from core.logging import JsonLineLogger
 from core.notify.sweep import SWEEP_ERROR
 from storage import migrate, open_database
 from storage.repositories.notifications import NotificationRepository
+from tests.hostops_support import unique_mutex_name
 from tests.integration.serve_shell_support import (
     THREAD_T0,
     WAIT_SECONDS,
@@ -46,6 +47,7 @@ from tests.integration.serve_shell_support import (
 def test_run_serve_bounded_ticks_write_heartbeat_and_cleanup(tmp_path: Path) -> None:
     task_runner, task_calls = fake_task_runner()
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=3,
         tick_interval_seconds=0.0,
@@ -109,6 +111,7 @@ def test_run_serve_sweeps_pending_notifications_from_previous_process(tmp_path: 
     database = tmp_path / "backstop.sqlite"
     _seed_pending_notifications(database)
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -145,6 +148,7 @@ def test_run_serve_sweeps_pending_notifications_from_previous_process(tmp_path: 
 def test_run_serve_records_failed_registration_and_still_serves(tmp_path: Path, mode: str) -> None:
     """注册命令失败（非零退出、超时）不算启动失败：失败口径照落事件，核心照常进循环。"""
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -167,6 +171,7 @@ def test_run_serve_records_failed_registration_and_still_serves(tmp_path: Path, 
 def test_run_serve_records_missing_timesync_and_still_serves(tmp_path: Path) -> None:
     """校时命令不存在不算启动失败：失败口径照落事件，核心照常进循环。"""
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -188,6 +193,7 @@ def test_run_serve_records_missing_timesync_and_still_serves(tmp_path: Path) -> 
 def test_run_serve_records_failed_timesync_command_and_still_serves(tmp_path: Path) -> None:
     """校时命令非零退出同样不算启动失败：失败口径照落事件，核心照常进循环。"""
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -209,6 +215,7 @@ def test_run_serve_records_failed_timesync_command_and_still_serves(tmp_path: Pa
 def test_run_serve_pauses_catch_up_on_measured_skew(tmp_path: Path) -> None:
     """启动测得偏移 31 秒：host.clock_skew 落库，补跑暂停标记置位。"""
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -266,6 +273,7 @@ def test_subprocess_hard_kill_leaves_lock_and_next_start_overwrites(tmp_path: Pa
 
 def test_autologon_failed_check_marks_event_payload(tmp_path: Path) -> None:
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -290,6 +298,7 @@ def test_autologon_failed_check_marks_event_payload(tmp_path: Path) -> None:
 def test_serve_snapshots_database_before_pending_migration(tmp_path: Path) -> None:
     clock = VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC))
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=clock,
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -315,6 +324,7 @@ def test_serve_refuses_start_when_pre_migrate_snapshot_fails(tmp_path: Path) -> 
     occupied.write_bytes(b"occupied")
     log_path = tmp_path / "logs" / "core.jsonl"
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         log=JsonLineLogger(log_path),
         max_ticks=1,
@@ -341,6 +351,7 @@ def test_serve_logs_program_error_and_reraises(
 ) -> None:
     log_path = tmp_path / "logs" / "core.jsonl"
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         log=JsonLineLogger(log_path),
         max_ticks=1,

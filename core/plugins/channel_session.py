@@ -29,7 +29,7 @@ from core.plugins.errors import (
     WorkerUnparsableLineError,
 )
 from core.plugins.worker_options import WorkerConfig, WorkerLimits
-from core.plugins.worker_process import close_streams, terminate_tree
+from core.plugins.worker_process import close_streams, no_window_flags, terminate_tree
 
 _POLL_SECONDS: Final = 0.05
 _STDERR_LINES: Final = 20
@@ -324,6 +324,7 @@ class ChannelSession:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            creationflags=no_window_flags(),
         )
         messages: queue.Queue[_SessionMessage] = queue.Queue()
         self._process = process

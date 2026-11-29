@@ -5,8 +5,17 @@ from __future__ import annotations
 import contextlib
 import subprocess
 import sys
+from typing import Final
 
 KILL_TIMEOUT_SECONDS = 10
+# 独立控制台：强杀进程树前先隔离，否则清理会连带结束共享控制台的调用者
+# （规则 windows-process「强杀先隔离」）。
+CREATE_NO_WINDOW: Final = 0x08000000
+
+
+def no_window_flags() -> int:
+    """Windows 上给子进程独立控制台，其余平台传 0（非 Windows 传非零会被 Popen 拒绝）。"""
+    return CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 def terminate_tree(process: subprocess.Popen[str]) -> None:
@@ -20,6 +29,7 @@ def terminate_tree(process: subprocess.Popen[str]) -> None:
                 capture_output=True,
                 timeout=KILL_TIMEOUT_SECONDS,
                 check=False,
+                creationflags=CREATE_NO_WINDOW,
             )
     if process.poll() is None:
         process.kill()

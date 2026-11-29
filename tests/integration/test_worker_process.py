@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,10 +15,13 @@ from typing import Any
 import pytest
 
 from core.plugins import rpc
+from tests.hostops_support import LineReader, kill_process, no_window_flags
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_ROOT = REPO_ROOT / "plugins"
 FIXTURE_PLUGINS = Path(__file__).resolve().parents[1] / "fixtures" / "plugins"
+# 管道读时限：worker 活着但不回话时在门禁预算内先断言失败，不挂到 pytest 轴上限。
+READ_TIMEOUT_SECONDS = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +62,10 @@ class WorkerProcess:
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
+            creationflags=no_window_flags(),
         )
+        assert self._process.stdout is not None
+        self._reader = LineReader(self._process.stdout)
         self.ready = self._read()
         if self.ready.get("kind") != rpc.READY:
             raise AssertionError(f"worker 启动失败：{self.ready}")
@@ -67,8 +74,7 @@ class WorkerProcess:
         return self._process.poll() is None
 
     def kill(self) -> None:
-        self._process.kill()
-        self._process.wait(timeout=10)
+        kill_process(self._process)
 
     def call(
         self,
@@ -137,12 +143,18 @@ class WorkerProcess:
         self._process.stdin.flush()
 
     def _read(self) -> dict[str, Any]:
-        assert self._process.stdout is not None
-        line = self._process.stdout.readline()
-        if not line:
-            stderr = "" if self._process.stderr is None else self._process.stderr.read()
-            raise AssertionError(f"worker 提前退出：{stderr[-800:]}")
+        try:
+            line = self._reader.readline(timeout=READ_TIMEOUT_SECONDS)
+        except AssertionError as error:
+            raise AssertionError(f"{error}{self._exit_context()}") from None
         return rpc.decode_line(line)
+
+    def _exit_context(self) -> str:
+        """进程已退出时补上退出码与 stderr 尾巴；还活着就不读 stderr（会阻塞）。"""
+        code = self._process.poll()
+        if code is None or self._process.stderr is None:
+            return ""
+        return f"；worker 退出码 {code}，stderr：{self._process.stderr.read()[-800:]}"
 
 
 @pytest.fixture
@@ -290,10 +302,11 @@ def test_cli_worker_subcommand_serves_protocol(tmp_path: Path) -> None:
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        creationflags=no_window_flags(),
     )
     try:
         assert process.stdin is not None and process.stdout is not None
-        ready = rpc.decode_line(process.stdout.readline())
+        ready = rpc.decode_line(LineReader(process.stdout).readline(timeout=READ_TIMEOUT_SECONDS))
         assert ready["kind"] == rpc.READY
         assert ready["plugin_id"] == "fake"
         assert set(ready["capabilities"]) == {"environment", "script", "verifier", "advisor"}
@@ -301,6 +314,26 @@ def test_cli_worker_subcommand_serves_protocol(tmp_path: Path) -> None:
         process.stdin.flush()
         assert process.wait(timeout=10) == 0
     finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait(timeout=10)
+        kill_process(process)
+
+
+def test_silent_worker_times_out_and_reports_buffer() -> None:
+    """worker 活着但不回话：带超时的读在时限内断言失败，并带上已读缓冲。"""
+    silent = subprocess.Popen(
+        [sys.executable, "-u", "-c", "import time; time.sleep(60)"],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        creationflags=no_window_flags(),
+    )
+    try:
+        assert silent.stdout is not None
+        reader = LineReader(silent.stdout)
+        started = time.monotonic()
+        with pytest.raises(AssertionError, match="没有新行"):
+            reader.readline(timeout=1.0)
+        assert time.monotonic() - started < 10
+    finally:
+        kill_process(silent)
