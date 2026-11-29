@@ -25,6 +25,7 @@ from core.jobs.run_service import JobRunService
 from core.plugins.registry import PluginCapabilities, PluginRegistry
 from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, FakeVerifier
 from storage.repositories.job_runs import NewRun
+from tests.hostops_support import no_window_flags
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WAIT_SECONDS = 30.0
@@ -155,7 +156,7 @@ def wait_for_heartbeat_pid(path: Path, pid: int, timeout: float = WAIT_SECONDS) 
 
 
 def spawn_serve(data_root: Path) -> subprocess.Popen[bytes]:
-    """拉起 serve 子进程；stdout/stderr 留管道便于排障。
+    """拉起 serve 子进程；stdout/stderr 留管道便于排障，独立控制台不连累调用者。
 
     子进程跳过计划任务注册与系统校时：测试环境不改宿主的 schtasks，也不动系统时钟。
     """
@@ -174,6 +175,7 @@ def spawn_serve(data_root: Path) -> subprocess.Popen[bytes]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env={**os.environ, "PYTHONUTF8": "1"},
+        creationflags=no_window_flags(),
     )
 
 

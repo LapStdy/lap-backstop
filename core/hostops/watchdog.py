@@ -80,12 +80,14 @@ class CheckPolicy:
 
 @dataclass(frozen=True, slots=True)
 class CheckInputs:
-    """一次检查的注入项：时刻、数值、schtasks 执行器、pid 判定与 dead-man 挂载点。"""
+    """一次检查的注入项：时刻、数值、schtasks 执行器、pid 判定、互斥量名与 dead-man 挂载点。"""
 
     now: datetime
     policy: CheckPolicy
     runner: Runner
     pid_alive: Callable[[int], bool]
+    # 单实例互斥量名：生产取 WATCHDOG_MUTEX_NAME；测试注入带 pid 的测试名，不占生产名。
+    mutex_name: str = WATCHDOG_MUTEX_NAME
     # dead-man 挂载点（core.hostops.deadman）；注入件必须自行吞掉所有异常，
     # None 表示不挂载（进程内测试与未启用 dead-man 的路径都走 None）。
     deadman: Callable[[CheckReport], None] | None = None
@@ -103,7 +105,7 @@ class CheckReport:
 
 def run_check(data_root: Path, *, inputs: CheckInputs) -> int:
     """单次检查，返回进程退出码；互斥量被占（重复触发）直接 0。"""
-    handle = _acquire_watchdog_mutex(WATCHDOG_MUTEX_NAME)
+    handle = _acquire_watchdog_mutex(inputs.mutex_name)
     if handle is None:
         return 0
     try:

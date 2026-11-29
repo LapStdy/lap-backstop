@@ -13,6 +13,7 @@ from typing import cast
 from core.clock import VirtualClock
 from core.hostops import watchdog
 from core.hostops.serve import WATCHDOG_GAVE_UP_EVENT, ServeOptions, run_serve
+from tests.hostops_support import unique_mutex_name
 from tests.integration.serve_shell_support import (
     autologon_registry,
     global_event_payloads,
@@ -33,6 +34,7 @@ def test_run_serve_reports_watchdog_gave_up_marker(tmp_path: Path) -> None:
         },
     )
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-watchdog-report"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -75,6 +77,7 @@ def test_run_serve_reports_stored_watchdog_report_with_evidence(tmp_path: Path) 
         },
     )
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-watchdog-report"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -116,6 +119,7 @@ def test_run_serve_falls_back_when_stored_report_lacks_log_tail(tmp_path: Path) 
         },
     )
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-watchdog-report"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,
@@ -140,6 +144,7 @@ def test_run_serve_skips_gave_up_event_when_state_corrupt(tmp_path: Path) -> Non
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text("not json", encoding="utf-8")
     options = ServeOptions(
+        mutex_name=unique_mutex_name("serve-watchdog-report"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
         max_ticks=1,
         tick_interval_seconds=0.0,

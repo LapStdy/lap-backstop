@@ -14,6 +14,7 @@ import pytest
 from core.clock import VirtualClock
 from core.hostops import watchdog
 from tests.fixtures.subprocess_fakes import fake_runner
+from tests.hostops_support import unique_mutex_name
 
 BASE = datetime(2026, 10, 25, 8, 0, tzinfo=UTC)
 POLICY = watchdog.CheckPolicy(
@@ -73,6 +74,7 @@ def check(
             policy=POLICY,
             runner=runner,
             pid_alive=lambda _pid: pid_alive,
+            mutex_name=unique_mutex_name("watchdog-check"),
         ),
     )
     assert code == 0
@@ -121,7 +123,11 @@ def test_start_request_timeout_treated_as_no_action(tmp_path: Path) -> None:
     code = watchdog.run_check(
         tmp_path,
         inputs=watchdog.CheckInputs(
-            now=BASE, policy=POLICY, runner=slow, pid_alive=lambda _pid: True
+            now=BASE,
+            policy=POLICY,
+            runner=slow,
+            pid_alive=lambda _pid: True,
+            mutex_name=unique_mutex_name("watchdog-check"),
         ),
     )
     assert code == 0
@@ -167,6 +173,7 @@ def check_with_deadman(
             policy=POLICY,
             runner=runner,
             pid_alive=lambda _pid: pid_alive,
+            mutex_name=unique_mutex_name("watchdog-check"),
             deadman=reports.append,
         ),
     )
@@ -435,10 +442,11 @@ def test_pid_alive_helper_uses_real_processes() -> None:
 
 
 def test_watchdog_mutex_second_acquire_returns_none() -> None:
-    handle = watchdog._acquire_watchdog_mutex(watchdog.WATCHDOG_MUTEX_NAME)
+    name = unique_mutex_name("watchdog-mutex")
+    handle = watchdog._acquire_watchdog_mutex(name)
     assert handle is not None
     try:
-        assert watchdog._acquire_watchdog_mutex(watchdog.WATCHDOG_MUTEX_NAME) is None
+        assert watchdog._acquire_watchdog_mutex(name) is None
     finally:
         watchdog._kernel32.CloseHandle(handle)
 

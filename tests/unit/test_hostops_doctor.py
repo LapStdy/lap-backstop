@@ -17,6 +17,7 @@ from core.hostops import doctor, doctor_listen, instance, tasks
 from core.hostops.heartbeat import HEARTBEAT_FILENAME, write_heartbeat
 from storage import migrate, open_database
 from tests.fixtures.subprocess_fakes import completed
+from tests.hostops_support import unique_mutex_name
 
 NOW = datetime(2026, 10, 25, 8, 0, tzinfo=UTC)
 AC_ZERO = b"    Current AC Power Setting Index: 0x00000000\n"
@@ -233,7 +234,7 @@ def test_check_lock_and_mutex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert single(make_deps(tmp_path), 9).level is doctor.Level.WARN
 
     instance.write_lock_file(lock_path, lock_for(os.getpid()))
-    handle = instance.acquire_named_mutex(instance.MUTEX_NAME)
+    handle = instance.acquire_named_mutex(unique_mutex_name("doctor-lock"))
     assert handle is not None
     try:
         assert single(make_deps(tmp_path), 9).level is doctor.Level.PASS

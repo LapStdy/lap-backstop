@@ -12,6 +12,7 @@ from pathlib import Path
 
 from core.hostops import instance
 from storage import migrate, open_database
+from tests.hostops_support import kill_process, no_window_flags
 
 NOW = datetime(2026, 10, 25, 8, 0, tzinfo=UTC)
 
@@ -58,8 +59,11 @@ def test_read_boot_id_returns_string() -> None:
 
 
 def test_pid_liveness_and_reuse_detection() -> None:
-    finished = subprocess.Popen([sys.executable, "-c", "pass"])
-    finished.wait(timeout=30)
+    finished = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=no_window_flags())
+    try:
+        finished.wait(timeout=30)
+    finally:
+        kill_process(finished)
     assert finished.returncode == 0
     assert not instance.is_pid_alive(finished.pid)
     assert instance.is_pid_alive(os.getpid())

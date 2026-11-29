@@ -29,6 +29,7 @@ from core.logging import NullLogger
 from storage import migrate, open_database
 from storage.repositories.environments import EnvironmentRepository
 from tests.fixtures.subprocess_fakes import completed
+from tests.hostops_support import unique_mutex_name
 from tests.integration.serve_shell_support import (
     autologon_registry,
     fake_task_runner,
@@ -64,9 +65,10 @@ class RecordingLogger:
 
 
 def serve_options(**kwargs: Any) -> ServeOptions:
-    """进程内 serve 注入项：跳过任务注册与注册表读，跑有界轮次。"""
+    """进程内 serve 注入项：跳过任务注册与注册表读，跑有界轮次，互斥量用测试名。"""
     task_runner, _ = fake_task_runner()
     defaults: dict[str, Any] = {
+        "mutex_name": unique_mutex_name("serve-api"),
         "clock": VirtualClock(NOW),
         "max_ticks": 1,
         "tick_interval_seconds": 0.0,

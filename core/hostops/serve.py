@@ -183,7 +183,7 @@ def run_serve(data_root: Path, options: ServeOptions | None = None) -> int:
     active = ServeOptions() if options is None else options
     started_at = active.clock.utc_now()
     lock_path = data_root / "run" / instance.LOCK_FILENAME
-    handle = instance.acquire_named_mutex(instance.MUTEX_NAME)
+    handle = instance.acquire_named_mutex(active.mutex_name)
     if handle is None:
         instance.report_second_instance(data_root / DATABASE_FILENAME, at=started_at)
         active.log.warn({"event": "serve.second_instance"})
