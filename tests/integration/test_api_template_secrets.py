@@ -45,7 +45,7 @@ PACKAGE_SCHEMA: dict[str, Any] = {
 
 @pytest.fixture
 def database(tmp_path: Path) -> Iterator[Path]:
-    # 库放在 data/ 下：data_root 的父目录才是插件根（docs/08 路径布局）
+    # 库放在 data/ 下：data_root 的父目录才是插件根（docs/07-行为-宿主与运维.md 路径布局）
     path = tmp_path / "data" / "state.db"
     path.parent.mkdir(parents=True)
     connection = open_database(path)

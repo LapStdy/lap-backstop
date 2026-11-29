@@ -43,7 +43,8 @@ from tests.supervisor_support import tick_and_settle
 class _CancellingScriptAdapter(FakeScriptAdapter):
     """首次观察时请求叫停，模拟用户在执行中按下停止。
 
-    走 ``stop``：叫停按请求线程口径自开连接，执行线程内不碰 tick 的连接（docs/11）。
+    走 ``stop``：叫停按请求线程口径自开连接，执行线程内不碰 tick 的连接
+    （docs/12-工程-宪法与规约.md）。
     """
 
     def __init__(self) -> None:

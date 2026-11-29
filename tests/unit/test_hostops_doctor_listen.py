@@ -1,4 +1,5 @@
-"""doctor 第 15 项：API 监听配置核对的三态与读不出库兜底（docs/08 Tailscale 一节）。"""
+"""doctor 第 15 项：API 监听配置核对的三态与读不出库兜底
+（docs/07-行为-宿主与运维.md Tailscale 一节）。"""
 
 from __future__ import annotations
 

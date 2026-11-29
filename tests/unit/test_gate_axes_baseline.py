@@ -2,7 +2,7 @@
 
 轴数已经随卡158 漂移过一次（七条轴升到八条），文档与基线各改各的就会再漂；
 本用例把 baselines.toml 的 gate_axes 钉在 commands() 上，轴清单再变时这里先红，
-提醒同一笔改动同步基线与 docs/13 的命令清单。
+提醒同一笔改动同步基线与 docs/13-工程-门禁与交付.md 的命令清单。
 """
 
 from __future__ import annotations

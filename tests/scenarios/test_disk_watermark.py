@@ -1,4 +1,4 @@
-"""场景：Supervisor tick 上的三级磁盘水位与 serve 循环的退出码 5（docs/08）。"""
+"""场景：Supervisor tick 上的三级磁盘水位与 serve 循环的退出码 5（docs/07-行为-宿主与运维.md）。"""
 
 from __future__ import annotations
 

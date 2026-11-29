@@ -21,9 +21,9 @@ from storage import migrate, open_database
 from tests.notify_support import StubChannel
 
 NOW = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
-# 公网字面量而非域名：域名会触发真实 DNS 解析，违反 docs/12 测试不连真实网络
+# 公网字面量而非域名：域名会触发真实 DNS 解析，违反 docs/12-工程-宪法与规约.md 测试不连真实网络
 HEARTBEAT_URL = "https://8.8.8.8/0f4d1a8e-9abc-4def-8123-456789abcdef"
-# docs/08 脱敏口径：来源加其后前 6 位
+# docs/07-行为-宿主与运维.md 脱敏口径：来源加其后前 6 位
 REDACTED_URL = "https://8.8.8.8/0f4d1"
 ENABLED_NOTIFY: dict[str, Any] = {
     "notify.enabled": True,
@@ -107,7 +107,7 @@ def run_rejected_round(data_root: Path, target: str) -> dict[str, object]:
 
 
 def test_pass_round_pings_configured_url_once(data_root: Path) -> None:
-    # 恰好一次、GET、超时上限 5 秒（docs/08 外部报警）
+    # 恰好一次、GET、超时上限 5 秒（docs/07-行为-宿主与运维.md 外部报警）
     write_settings(data_root, {"notify.heartbeat_url": HEARTBEAT_URL})
     transport = RecordingTransport()
     run_deadman(data_root, PASS_REPORT, transport)
@@ -268,7 +268,7 @@ def test_ping_failure_recorded_and_masked(data_root: Path, error: Exception) -> 
 
 
 def test_missing_database_stays_dormant(data_root: Path) -> None:
-    # 配置随库而生：缺库即未配置，静默不启用（docs/08 未启用零请求零日志）
+    # 配置随库而生：缺库即未配置，静默不启用（docs/07-行为-宿主与运维.md 未启用零请求零日志）
     transport = RecordingTransport()
     run_deadman(data_root, PASS_REPORT, transport)
     assert transport.requests == []

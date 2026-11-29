@@ -1,6 +1,6 @@
 """响应校验：五形态最小合法响应放行，非法形态按字段路径拒绝。
 
-docs/04 Schema 校验：additionalProperties、必填、枚举、confidence、call_id、
+docs/08-行为-AI介入.md Schema 校验：additionalProperties、必填、枚举、confidence、call_id、
 64 KiB 上限与分诊动作边界；error 形态只校验信封，不得按 per-kind 拒绝。
 """
 

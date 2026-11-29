@@ -93,7 +93,7 @@ def test_register_returns_per_task_result_and_writes_definitions(
     assert [task["name"] for task in payload["tasks"]] == list(tasks.REGISTERED_TASKS)
     assert all(task["ok"] and task["detail"] == "已注册" for task in payload["tasks"])
     assert len(calls) == len(tasks.REGISTERED_TASKS)
-    # 定义文件落在数据目录，供比对与重建（docs/08 计划任务一节）
+    # 定义文件落在数据目录，供比对与重建（docs/07-行为-宿主与运维.md 计划任务一节）
     tasks_dir = database.parent / tasks.TASKS_DIRNAME
     assert (tasks_dir / f"{tasks.TASK_CORE}.xml").is_file()
     assert (tasks_dir / f"{tasks.TASK_WATCHDOG}.xml").is_file()

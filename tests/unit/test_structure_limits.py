@@ -1,4 +1,5 @@
-"""docs/11「规模上限」的机械检查：扫 core/、storage/、contracts/、tests/、scripts/、
+"""docs/12-工程-宪法与规约.md「规模上限」的机械检查：扫 core/、storage/、
+contracts/、tests/、scripts/、
 plugins/ 全部 .py。
 
 口径：函数行数按 ast 节点首尾行计（含 def/class 行与 docstring），嵌套函数

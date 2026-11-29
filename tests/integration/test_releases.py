@@ -1,4 +1,4 @@
-"""版本目录：保留清理与 current 联接重建（docs/08 升级与回滚）。"""
+"""版本目录：保留清理与 current 联接重建（docs/07-行为-宿主与运维.md 升级与回滚）。"""
 
 from __future__ import annotations
 

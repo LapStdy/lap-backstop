@@ -391,7 +391,7 @@ OUTSIDE_SCHEMA = {
 
 @pytest.fixture
 def data_app(tmp_path: Path) -> Iterator[ApiApp]:
-    """库放 data/ 下，让插件根落在 tmp_path/plugins（docs/08 路径布局）。"""
+    """库放 data/ 下，让插件根落在 tmp_path/plugins（docs/07-行为-宿主与运维.md 路径布局）。"""
     database = tmp_path / "data" / "state.db"
     connection = open_database(database)
     try:
