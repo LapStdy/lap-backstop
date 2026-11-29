@@ -120,7 +120,6 @@ def test_import_closure_selects_only_affected_test_module(
                 "    assert VALUE == 1\n"
             ),
             "tests/unit/test_other.py": "def test_other() -> None:\n    assert True\n",
-            "tests/unit/test_structure_limits.py": "def test_limits() -> None:\n    assert True\n",
             "tests/unit/test_bulk_0.py": "def test_bulk() -> None:\n    pass\n",
             "tests/unit/test_bulk_1.py": "def test_bulk() -> None:\n    pass\n",
             "tests/unit/test_bulk_2.py": "def test_bulk() -> None:\n    pass\n",
@@ -131,8 +130,6 @@ def test_import_closure_selects_only_affected_test_module(
     assert result.mode == "affected"
     assert "tests/unit/test_branch.py" in result.tests
     assert "tests/unit/test_other.py" not in result.tests
-    # 结构上限随代码改动一起跑：改了源码就可能顶破函数/模块上限。
-    assert "tests/unit/test_structure_limits.py" in result.tests
 
 
 def test_changed_test_module_is_selected_directly(

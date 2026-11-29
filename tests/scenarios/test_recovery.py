@@ -346,12 +346,11 @@ _ACTION_FAILURE_CASES = [
     ),
 ]
 
+# 用例 id 单独成行：装饰器折行会计入函数规模上限，四个 id 内联会把该用例顶过 50 行。
+_CASE_IDS = ("reset-failed-result", "reset-crash", "recover-crash")
 
-@pytest.mark.parametrize(
-    "case",
-    _ACTION_FAILURE_CASES,
-    ids=["reset-failed-result", "reset-crash", "recover-crash"],
-)
+
+@pytest.mark.parametrize("case", _ACTION_FAILURE_CASES, ids=_CASE_IDS)
 def test_action_failure_aborts_with_paired_recovery_events(
     env: tuple[sqlite3.Connection, VirtualClock, JobRunService, Path],
     case: _ActionFailureCase,

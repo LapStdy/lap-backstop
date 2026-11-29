@@ -13,7 +13,7 @@ from pathlib import Path
 
 HOOK_NAME = "pre-commit"
 HOOK_TEMPLATE = """#!/bin/sh
-# lap-backstop 提交前门禁：八条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
+# lap-backstop 提交前门禁：九条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
 cd "$(git rev-parse --show-toplevel)" || exit 1
 python scripts/gate.py || {
     echo "提交被拒：python scripts/gate.py 未全绿，先整改再提交。" >&2

@@ -16,7 +16,19 @@ maa-vision = ["opencv-python-headless>=4.9", "numpy>=2.0"]
 line-length = 100
 target-version = "py312"
 src = ["contracts", "core", "plugins", "web", "storage", "tests"]
-extend-exclude = ["archive", ".tmp", ".agents"]
+# 六个 check_*.py 是从规范库原样拷入的 vendored 件：保持逐字一致以便
+# `python <库>/tools/bootstrap.py . --check` 做漂移核对，故不参与本仓的风格改造。
+extend-exclude = [
+    "archive",
+    ".tmp",
+    ".agents",
+    "scripts/check_artifacts.py",
+    "scripts/check_bare_numbers.py",
+    "scripts/check_doc_nature.py",
+    "scripts/check_doc_redlines.py",
+    "scripts/check_single_source.py",
+    "scripts/check_structure.py",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

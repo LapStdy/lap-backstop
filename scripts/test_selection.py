@@ -4,7 +4,7 @@
 
 - ``docs``：改动全是 Markdown、散装文本文档 → 静态轴与其余用例都不必跑，只跑文档对账。
 - ``affected``：改动里有 ``.py`` → 用 import 反向闭包选出会触达改动模块的测试文件。
-- ``full``：判不出改动面、命中高扇入路径、或受影响用例占比过高 → 八条轴全量。
+- ``full``：判不出改动面、命中高扇入路径、或受影响用例占比过高 → 九条轴全量。
 
 保守原则：任何一步失败都退回 ``full``；``affected`` 只用于中途迭代，交付与推送前跑 ``--full``。
 """
@@ -38,7 +38,6 @@ FULL_TRIGGERS = (
 IMPORTABLE_ROOTS = ("contracts", "core", "plugins", "storage", "tests")
 # 选出的测试模块超过这个比例时，跑子集省的等待抵不上漏检风险，直接全量。
 MAX_SELECTED_RATIO = 0.6
-STRUCTURE_TEST = "tests/unit/test_structure_limits.py"
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,8 +136,6 @@ def _affected(root: Path, paths: tuple[str, ...]) -> Selection:
         for path in tests
         if path not in selected and _reachable(_module_name(path), graph) & changed
     )
-    if (root / STRUCTURE_TEST).is_file() and STRUCTURE_TEST not in selected:
-        selected.append(STRUCTURE_TEST)
     if not selected:
         return Selection("full", "没有选到受影响用例，按全量")
     ratio = len(selected) / max(len(tests), 1)

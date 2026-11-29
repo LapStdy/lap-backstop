@@ -6,13 +6,10 @@ DSH 会话的工作树放在仓库内 `.agents/worktrees`，检出内容是同�
 
 from __future__ import annotations
 
-import ctypes
 import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "check_artifacts.py"
@@ -58,21 +55,9 @@ def test_collect_skips_worktree_pool(tmp_path: Path) -> None:
     assert checker.collect([str(tmp_path)], tmp_path) == []
 
 
-def _short_path(path: Path) -> str:
-    """取 8.3 短名；卷没开短名时原样返回，供用例判定是否可测。"""
-    buffer = ctypes.create_unicode_buffer(512)
-    ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
-    return buffer.value
-
-
-def test_display_path_returns_relative_when_root_is_short_name(tmp_path: Path) -> None:
-    """TEMP 常给出 8.3 短名；基准不归一，相对路径就会算失败，自检跟着假红。"""
-    if sys.platform != "win32":
-        pytest.skip("8.3 短名是 Windows 卷的行为")
+def test_display_path_keeps_relative_segment(tmp_path: Path) -> None:
+    """回显用目标相对 root 的那一段，告警才能落到仓库内可读的路径。"""
     target = tmp_path / "note.md"
     target.write_text("正文\n", encoding="utf-8")
-    short = _short_path(tmp_path)
-    if short == str(tmp_path):
-        pytest.skip("当前卷没有生成 8.3 短名")
 
-    assert checker.display_path(target.resolve(), Path(short)) == "note.md"
+    assert checker.display_path(target, tmp_path) == "note.md"

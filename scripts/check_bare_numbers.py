@@ -1,37 +1,42 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """裸数字检查器：文档里可漂移的量化事实必须自带行内出处。
 
 量化事实（用例数、耗时、版本、内存、百分比、金额）失效很快，正文里一个没有
-出处的数字，读者无法判断它属于哪一次实测、什么时候会过期，于是只能照抄，抄
-错的概率随副本数量上升。本检查器只判机械可判的部分：命中上述形态、同一行却
-没有 ``[src:evidence/...md]`` 或 ``[src:_generated/...md]`` 的，判红。
+出处的数字，读者无法判断它属于哪一次实测、什么时候会过期，于是只能照抄，抄错
+的概率随副本数量上升。本检查器只判机械可判的部分：命中上述形态、同一行却没有
+``[src:evidence/...md]`` 或 ``[src:_generated/...md]`` 的，判红。
 
 代码块、行首列表序号、标题编号、表格分隔行、HTML 注释与日期里的数字都不承载
 量化事实，不参与判定。
 
-用法::
+用法：
+    python tools/check_bare_numbers.py [--docs-dir docs] [--evidence-dir 目录]
+        [--generated-dir 目录] [--exempt-file 文件名] [--selftest]
 
-    python scripts/check_bare_numbers.py
-    python scripts/check_bare_numbers.py --docs 样例目录
-
-有红线时退出码 1，无红线 0，目录不存在 2。
+退出码：
+    0  无红线
+    1  有红线
+    2  目录不存在等用法或环境错误
 """
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs"
-
-# 证据区与生成物本来就该写实测数字；状态页记的是验收与欠账数字，同属豁免。
-EXEMPT_DIRS = frozenset({"evidence", "_generated"})
-EXEMPT_FILES = frozenset({"状态-任务与技术债.md"})
+DEFAULT_DOCS = "docs"
+# 状态页记的是验收与欠账数字，同属豁免；其余豁免目录见 Scope。
+DEFAULT_EXEMPT_FILES = frozenset({"状态-任务与技术债.md"})
 
 # 出处写成行内标记，且只认证据区与生成物两种前缀，防止随意引用正文。
-SRC_RE = re.compile(r"\[src:(?:evidence|_generated)/[^\]]*\.md\]")
+SRC_TEMPLATE = r"\[src:(?:{dirs})/[^\]]*\.md\]"
 
 # 日期是时间事实，不是数量事实；先抹成等长空白，避免时长等形态误吞日期片段。
 DATE_RE = re.compile(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}")
@@ -53,9 +58,28 @@ FORMS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 FORM_ORDER = tuple(form for form, _ in FORMS)
 
-_reconfigure = getattr(sys.stdout, "reconfigure", None)
-if _reconfigure is not None:
-    _reconfigure(encoding="utf-8", errors="replace")
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    """一次扫描的目录范围：文档根、两处豁免目录、整页豁免文件名与出处前缀。"""
+
+    docs: Path
+    evidence: Path
+    generated: Path
+    exempt_files: frozenset[str]
+    src_re: re.Pattern[str]
+
+    def is_exempt(self, path: Path) -> bool:
+        """判定豁免：证据目录、生成物目录与整页豁免文件不在检查范围内。"""
+        if path.name in self.exempt_files:
+            return True
+        resolved = path.resolve()
+        return resolved.is_relative_to(self.evidence) or resolved.is_relative_to(self.generated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +114,32 @@ def _shown(path: Path) -> str:
         return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
     except ValueError:
         return path.as_posix()
+
+
+def src_pattern(docs: Path, evidence: Path, generated: Path) -> re.Pattern[str]:
+    """出处前缀取两种豁免目录相对文档根的名字，目录搬家时前缀跟着走。"""
+    names: list[str] = []
+    for directory in (evidence, generated):
+        resolved = directory.resolve()
+        try:
+            names.append(resolved.relative_to(docs.resolve()).as_posix())
+        except ValueError:
+            names.append(resolved.name)
+    joined = "|".join(re.escape(name) for name in names)
+    return re.compile(SRC_TEMPLATE.format(dirs=joined))
+
+
+def build_scope(docs: Path, evidence: str | None, generated: str | None, extra: list[str]) -> Scope:
+    """把命令行参数收成一次扫描的范围；两个豁免目录缺省挂在文档根下。"""
+    evidence_dir = Path(evidence).resolve() if evidence else docs.resolve() / "evidence"
+    generated_dir = Path(generated).resolve() if generated else docs.resolve() / "_generated"
+    return Scope(
+        docs=docs,
+        evidence=evidence_dir,
+        generated=generated_dir,
+        exempt_files=DEFAULT_EXEMPT_FILES | frozenset(extra),
+        src_re=src_pattern(docs, evidence_dir, generated_dir),
+    )
 
 
 def find_hits(line: str) -> list[Hit]:
@@ -135,7 +185,7 @@ def visible_text(line: str, in_comment: bool) -> tuple[str, bool]:
     return line, False
 
 
-def scan_lines(path: Path, lines: list[str]) -> list[Red]:
+def scan_lines(path: Path, lines: list[str], scope: Scope) -> list[Red]:
     """逐行扫描：围栏代码块内跳过，其余可见行按形态查同行出处。"""
     reds: list[Red] = []
     fence: str | None = None
@@ -150,7 +200,7 @@ def scan_lines(path: Path, lines: list[str]) -> list[Red]:
         if fence_match is not None:
             fence = fence_match.group(1)
             continue
-        if SRC_RE.search(line) or is_table_separator(line):
+        if scope.src_re.search(line) or is_table_separator(line):
             continue
         reds.extend(
             Red(path, number, hit.form, hit.text) for hit in find_hits(strip_numbering(line))
@@ -158,24 +208,13 @@ def scan_lines(path: Path, lines: list[str]) -> list[Red]:
     return reds
 
 
-def check_file(path: Path) -> list[Red]:
+def check_file(path: Path, scope: Scope) -> list[Red]:
     """读一篇并扫描；读不了也算一条红线，否则文档会静默漏检。"""
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
         return [Red(path, 1, "读取失败", str(error))]
-    return scan_lines(path, text.splitlines())
-
-
-def is_exempt(path: Path, target: Path) -> bool:
-    """判定豁免：证据目录、生成物目录与状态页不在本检查器范围内。"""
-    if path.name in EXEMPT_FILES:
-        return True
-    try:
-        relative = path.relative_to(target)
-    except ValueError:
-        return False
-    return len(relative.parts) > 1 and relative.parts[0] in EXEMPT_DIRS
+    return scan_lines(path, text.splitlines(), scope)
 
 
 def print_by_form(reds: list[Red]) -> None:
@@ -188,27 +227,60 @@ def print_by_form(reds: list[Red]) -> None:
     print("按形态：" + (shown or "无"))
 
 
-def docs_dir(arguments: list[str]) -> Path:
-    """取 ``--docs`` 指定的目录，缺省为仓库的 ``docs/``；用于拿样例目录自证。"""
-    if "--docs" not in arguments:
-        return DOCS
-    index = arguments.index("--docs")
-    if index + 1 >= len(arguments):
-        return DOCS
-    return Path(arguments[index + 1]).resolve()
+SELFTEST_CASES = (
+    ("合法", "note.md", "耗时 3 秒。[src:evidence/baselines.md]", 0, ""),
+    ("违规", "note.md", "耗时 3 秒。", 1, "bare-number"),
+    ("豁免", "evidence/note.md", "耗时 3 秒。", 0, ""),
+)
+
+
+def run_quiet(argv: list[str]) -> tuple[int, str]:
+    """跑一次主流程并捕获输出，供自检断言退出码与命中标记。"""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = main(argv)
+    return code, buffer.getvalue()
+
+
+def selftest() -> int:
+    """用临时目录造三类样例，核对退出码与命中标记。"""
+    ok = True
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        for label, relative, body, expect_code, expect_marker in SELFTEST_CASES:
+            docs = root / label / "docs"
+            note = docs / relative
+            note.parent.mkdir(parents=True)
+            note.write_text(f"# 概览\n\n{body}\n", encoding="utf-8")
+            code, output = run_quiet(["--docs-dir", str(docs)])
+            passed = code == expect_code and expect_marker in output
+            ok = ok and passed
+            print(f"自检 {'PASS' if passed else 'FAIL'}  {label}  退出码={code} 期望={expect_code}")
+    print("自检结果：" + ("全部通过" if ok else "有失败"))
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
     """入口：扫描目标目录下全部 Markdown 并给出退出码。"""
-    target = docs_dir(list(sys.argv[1:] if argv is None else argv))
+    parser = argparse.ArgumentParser(description="检查文档里的量化事实是否自带出处")
+    parser.add_argument("--docs-dir", default=DEFAULT_DOCS, help="文档目录，默认 docs")
+    parser.add_argument("--evidence-dir", help="证据目录，默认 <docs-dir>/evidence")
+    parser.add_argument("--generated-dir", help="生成物目录，默认 <docs-dir>/_generated")
+    parser.add_argument("--exempt-file", action="append", default=[], help="整页豁免文件名，可重复")
+    parser.add_argument("--selftest", action="store_true", help="内置样例自检")
+    args = parser.parse_args(argv)
+    if args.selftest:
+        return selftest()
+    target = Path(args.docs_dir)
     if not target.is_dir():
         print(f"找不到文档目录：{target}")
         return 2
+    scope = build_scope(target, args.evidence_dir, args.generated_dir, args.exempt_file)
     files = sorted(target.rglob("*.md"))
     reds: list[Red] = []
     for path in files:
-        if not is_exempt(path, target):
-            reds.extend(check_file(path))
+        if not scope.is_exempt(path):
+            reds.extend(check_file(path, scope))
     print(f"裸数字检查：{len(files)} 篇，红线 {len(reds)} 条")
     for red in reds:
         print(red.render())
@@ -217,4 +289,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main(sys.argv[1:]))

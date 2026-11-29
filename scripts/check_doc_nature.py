@@ -1,34 +1,42 @@
-"""文档性质检查器：每篇 docs/**/*.md 首行声明性质，正文语汇不得越界。
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""文档性质检查器：每篇文档首行声明性质，正文语汇不得越界。
 
 性质是读者判断一篇文档可信前提的依据：``spec`` 讲已实现的约束，``plan`` 讲尚未
-实现的东西，``evidence`` 讲带条件的实测。三者混写会让读者把规划当现状，这是本
-项目 138 条口径问题里反复出现的一类。本检查器只判机械可判的部分。
+实现的东西，``evidence`` 讲带条件的实测。三者混写会让读者把规划当现状。本检查器
+只判机械可判的部分。
 
-用法::
+用法：
+    python tools/check_doc_nature.py [--docs-dir docs] [--selftest]
 
-    python scripts/check_doc_nature.py
-
-有红线时退出码 1，并逐条打印 ``文件:行 类型 说明``。
+退出码：
+    0  全部合规
+    1  有红线
+    2  目录不存在等用法或环境错误
 """
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs"
 ALLOWED = ("spec", "plan", "evidence")
 SPEC_FORBIDDEN = ("规划", "待定", "未实现", "todo")
 PLAN_FORBIDDEN = ("已实现", "已落地")
 TAG_OPEN = "<!--"
 TAG_CLOSE = "-->"
 PREFIX = "nature:"
+DEFAULT_DOCS = "docs"
 
-_reconfigure = getattr(sys.stdout, "reconfigure", None)
-if _reconfigure is not None:
-    _reconfigure(encoding="utf-8", errors="replace")
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,10 +48,11 @@ class Red:
     kind: str
     detail: str
 
-    def render(self) -> str:
+    def render(self, base: Path) -> str:
+        """按门禁输出格式渲染一行；能相对当前目录就相对，便于对号入座。"""
         shown = self.path
-        if self.path.is_relative_to(ROOT):
-            shown = self.path.relative_to(ROOT)
+        if self.path.is_relative_to(base):
+            shown = self.path.relative_to(base)
         return f"[{self.kind}] {shown.as_posix()}:{self.line} {self.detail}"
 
 
@@ -58,17 +67,17 @@ def declared_nature(first_line: str) -> str | None:
     return inner[len(PREFIX) :].strip()
 
 
-def scan_words(path: Path, lines: list[str], nature: str, start: int) -> list[Red]:
+def scan_words(path: Path, lines: list[str], nature: str) -> list[Red]:
     """扫正文里的越界语汇：spec 不许写打算做的事，plan 不许写做完的事。"""
-    forbidden = SPEC_FORBIDDEN if nature == "spec" else PLAN_FORBIDDEN
     if nature == "evidence":
         return []
+    forbidden = SPEC_FORBIDDEN if nature == "spec" else PLAN_FORBIDDEN
     reds: list[Red] = []
-    for offset, text in enumerate(lines[start:], start=start + 1):
+    for number, text in enumerate(lines[1:], start=2):
         lowered = text.lower()
         for word in forbidden:
             if word.lower() in lowered:
-                reds.append(Red(path, offset, "nature-word", f"{nature} 篇出现「{word}」"))
+                reds.append(Red(path, number, "nature-word", f"{nature} 篇出现「{word}」"))
     return reds
 
 
@@ -86,22 +95,23 @@ def check_file(path: Path) -> list[Red]:
         return [Red(path, 1, "missing-nature", "首行缺少 <!-- nature: spec|plan|evidence -->")]
     if nature not in ALLOWED:
         return [Red(path, 1, "invalid-nature", f"性质「{nature}」不在 {ALLOWED} 内")]
-    return scan_words(path, lines, nature, start=1)
+    return scan_words(path, lines, nature)
 
 
-def collect(paths: list[Path]) -> list[Red]:
+def collect(target: Path) -> tuple[list[Path], list[Red]]:
     """逐篇检查并按路径排序，保证同一输入输出稳定。"""
+    files = sorted(target.rglob("*.md"))
     reds: list[Red] = []
-    for path in sorted(paths):
+    for path in files:
         reds.extend(check_file(path))
-    return reds
+    return files, reds
 
 
-def report(files: list[Path], reds: list[Red]) -> None:
+def report(files: list[Path], reds: list[Red], base: Path) -> None:
     """打印总览、逐条红线与按类型统计。"""
     print(f"文档性质检查：{len(files)} 篇，红线 {len(reds)} 条")
     for red in reds:
-        print(red.render())
+        print(red.render(base))
     counts: dict[str, int] = {}
     for red in reds:
         counts[red.kind] = counts.get(red.kind, 0) + 1
@@ -109,27 +119,56 @@ def report(files: list[Path], reds: list[Red]) -> None:
         print("按类型：" + "、".join(f"{kind}={count}" for kind, count in sorted(counts.items())))
 
 
-def docs_dir(arguments: list[str]) -> Path:
-    """取 ``--docs`` 指定的目录，缺省为仓库的 ``docs/``；用于拿样例目录验证检查器本身。"""
-    if "--docs" not in arguments:
-        return DOCS
-    index = arguments.index("--docs")
-    if index + 1 >= len(arguments):
-        return DOCS
-    return Path(arguments[index + 1]).resolve()
+SELFTEST_CASES = (
+    ("合法", "spec", "接口边界已由调用方校验。", 0, ""),
+    ("违规", "spec", "规划中的能力。", 1, "nature-word"),
+    ("豁免", "evidence", "规划中的能力。", 0, ""),
+)
+
+
+def run_quiet(argv: list[str]) -> tuple[int, str]:
+    """跑一次主流程并捕获输出，供自检断言退出码与命中类型。"""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = main(argv)
+    return code, buffer.getvalue()
+
+
+def selftest() -> int:
+    """用临时目录造三类样例，核对退出码与命中类型。"""
+    ok = True
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        for label, nature, body, expect_code, expect_kind in SELFTEST_CASES:
+            docs = root / label / "docs"
+            docs.mkdir(parents=True)
+            (docs / "note.md").write_text(
+                f"<!-- nature: {nature} -->\n\n{body}\n", encoding="utf-8"
+            )
+            code, output = run_quiet(["--docs-dir", str(docs)])
+            passed = code == expect_code and expect_kind in output
+            ok = ok and passed
+            print(f"自检 {'PASS' if passed else 'FAIL'}  {label}  退出码={code} 期望={expect_code}")
+    print("自检结果：" + ("全部通过" if ok else "有失败"))
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
     """入口：扫描目标目录下全部 Markdown 并给出退出码。"""
-    target = docs_dir(list(sys.argv[1:] if argv is None else argv))
+    parser = argparse.ArgumentParser(description="检查文档首行性质声明与正文越界语汇")
+    parser.add_argument("--docs-dir", default=DEFAULT_DOCS, help="文档目录，默认 docs")
+    parser.add_argument("--selftest", action="store_true", help="内置样例自检")
+    args = parser.parse_args(argv)
+    if args.selftest:
+        return selftest()
+    target = Path(args.docs_dir)
     if not target.is_dir():
         print(f"找不到文档目录：{target}")
         return 2
-    files = list(target.rglob("*.md"))
-    reds = collect(files)
-    report(files, reds)
+    files, reds = collect(target)
+    report(files, reds, Path.cwd())
     return 1 if reds else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main(sys.argv[1:]))
