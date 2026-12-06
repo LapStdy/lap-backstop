@@ -1,3 +1,4 @@
+<!-- nature: spec -->
 # MAA 插件
 
 [返回总览](../00-总览与索引.md)
@@ -21,7 +22,7 @@
 
 | 能力 | 实现内容 |
 |---|---|
-| `environment` | MuMu 6.0 + 明日方舟的探测、准备、复位、保温与清理 |
+| `environment` | MuMu 模拟器（安装版本见 [src:evidence/2026-11-28-环境构成核对.md]）+ 明日方舟的探测、准备、复位、保温与清理 |
 | `script` | MAA 的启动、观察、停止与恢复 |
 | `verifier` | 按 `verify_mode` 档位验证，结论 `completed` / `failed` / `unknown` |
 | `config_projection` | `gui.new.json` 的差异比较、写入、备份与回滚 |
@@ -32,7 +33,7 @@
 |---|---|
 | 模拟器 | `H:/MuMuPlayer`，实例 VM0，Android 15 |
 | adb | `127.0.0.1:16384` |
-| 分辨率 | 1280×720，Windows 显示缩放 100% |
+| 分辨率 | 1280×720，Windows 显示缩放 100%[src:evidence/2026-11-28-arknights参数核对.md] |
 | MAA 程序 | `H:/MAA/MAA.exe` |
 | MAA 配置 | `H:/MAA/config/gui.new.json` |
 | GUI 日志 | `H:/MAA/debug/gui.log` |
@@ -50,22 +51,22 @@ adb 失联或游戏未就绪为 `degraded`，分辨率或缩放不符为 `failed
 
 | 顺序 | 步骤 | 判据 | 超时 |
 |---|---|---|---|
-| 1 | 复用或启动 MuMu | 实例未启动时 `control launch`；adb 设备在线（先 `kill-server` 再 `connect`） | 180 秒 |
+| 1 | 复用或启动 MuMu | 实例未启动时 `control launch`；adb 设备在线（先 `kill-server` 再 `connect`） | 180 秒[src:evidence/2026-11-28-arknights参数核对.md] |
 | 2 | 确认可截图 | 截到一帧 | 单次截图 |
-| 3 | 拉起游戏 | 游戏包在前台 | 60 秒 |
-| 4 | 登录流程 | 状态机按 [07](../arknights/07-登录流程状态机.md)：准备画面点一次 `START`、登录界面点 `开始唤醒`、连接中与加载屏等待、覆盖层处置，判到主界面才继续 | 每阶段 30–120 秒 |
-| 5 | 主界面门控 | 交接档：总分 ≥ 8、外观命中 ≥ 2、连续 2 帧（规则见 [03](../arknights/03-主界面判定与导航.md)，实现见 [04](../arknights/04-主界面探针实现.md)） | 2 秒 |
-| 6 | 启动 MAA 并加载资源（`binding`） | `load` 与 `connect` 成功 | 180 秒 |
+| 3 | 拉起游戏 | 游戏包在前台 | 60 秒[src:evidence/2026-11-28-arknights参数核对.md] |
+| 4 | 登录流程 | 状态机按 [07](../arknights/07-登录流程状态机.md)：准备画面点一次 `START`、登录界面点 `开始唤醒`、连接中与加载屏等待、覆盖层处置，判到主界面才继续 | 每阶段 30–120 秒[src:evidence/2026-11-28-arknights参数核对.md] |
+| 5 | 主界面门控 | 交接档：总分 ≥ 8、外观命中 ≥ 2、连续 2 帧（规则见 [03](../arknights/03-主界面判定与导航.md)，实现见 [04](../arknights/04-主界面探针实现.md)） | 2 秒[src:evidence/2026-11-28-arknights参数核对.md] |
+| 6 | 启动 MAA 并加载资源（`binding`） | `load` 与 `connect` 成功 | 180 秒[src:evidence/2026-11-28-arknights参数核对.md] |
 
 - 步骤 1–5 由环境 provider 的 `prepare` 执行（步骤 4 可用配置 `login_flow` 关闭；`navigation` 开启时在步骤 4 与 5 之间跑有界返回导航，规则见 [03](../arknights/03-主界面判定与导航.md)；步骤 5 可用 `page_gate` 关闭）；步骤 6 属脚本能力。
 
 登录流程（步骤 4）的判读与动作：
 
-- 判读先跑主界面判定（`HomeJudge`），达标即 `HOME`；否则按三张真机帧模板判阶段：准备画面 `start_button`（阈值 0.80）、登录界面 `wake_button`（0.85）、加载屏 `loading_logo`（0.85）；都不中按未知画面等待。
+- 判读先跑主界面判定（`HomeJudge`），达标即 `HOME`；否则按三张真机帧模板判阶段：准备画面 `start_button`、登录界面 `wake_button`、加载屏 `loading_logo`，阈值取实现常量（`plugins/maa/vision/login_vision.py`）；都不中按未知画面等待。
 - 动作只有三处固定安全坐标：准备画面 `START`、登录界面 `开始唤醒`、覆盖层里的公告关闭与限时活动签到卡。身份不明的覆盖层、退出确认、维护与掉线一律停手，不猜坐标。
 - 状态只前进不后退；回退到更早画面、阶段超时、截帧失败都按 `E_ENV_NOT_READY` 收口，失败阶段与原因写进结果说明。
 - 分辨率在 `probe` 里核对：仅当游戏在前台时比较截图的宽高与 `screen_size`。
-- 主界面门控的截帧通道由 `frame_source` 选：`mumu`（默认）走 `external_renderer_ipc.dll` 的 `nemu_capture_display`，帧是 RGBA8888 且行序自下而上，端口翻成自上而下 BGR 后再判定，每次取帧连接一次、取完断开；`adb` 走 `exec-out screencap`。真机同刻对比（2026-11-15）：两通道都是 1280×720、像素均值差 0.212；原生 3.3–6.0 毫秒，adb 236–822 毫秒并出现过 5.2 秒离群（超过门控 2 秒预算）。原生取帧有超时上限（默认 5000 毫秒，构造时可覆盖）：DLL 卡死最迟约「上限 + 200 毫秒」按截帧失败收口，照常断开连接，下一次取帧不受影响；超时经 run.signal 记一条 kind=maa.frame.timeout 的信号（载荷含 channel 与整数 elapsed_ms），与「插件经 ctx.emit 只能写 run.signal」的契约一致。取不到帧时门控按 `E_ENV_UNREACHABLE` 失败，不自动退回另一通道。
+- 主界面门控的截帧通道由 `frame_source` 选：`mumu`（默认）走 `external_renderer_ipc.dll` 的 `nemu_capture_display`，帧是 RGBA8888 且行序自下而上，端口翻成自上而下 BGR 后再判定，每次取帧连接一次、取完断开；`adb` 走 `exec-out screencap`。真机同刻对比（2026-11-15）：两通道都是 1280×720、像素均值差 0.212；原生 3.3–6.0 毫秒，adb 236–822 毫秒并出现过 5.2 秒离群（超过门控 2 秒预算）[src:evidence/2026-11-15-截帧通道实测.md][src:evidence/2026-11-28-arknights参数核对.md]。原生取帧有超时上限（默认上限取 `plugins/maa/vision/mumu_frames.py` 的超时参数，构造时可覆盖）：DLL 卡死最迟约略高于该上限按截帧失败收口，照常断开连接，下一次取帧不受影响；超时经 run.signal 记一条 kind=maa.frame.timeout 的信号（载荷含 channel 与整数 elapsed_ms），与「插件经 ctx.emit 只能写 run.signal」的契约一致。取不到帧时门控按 `E_ENV_UNREACHABLE` 失败，不自动退回另一通道。
 
 主界面门控（步骤 4）的口径：
 
@@ -74,7 +75,7 @@ adb 失联或游戏未就绪为 `degraded`，分辨率或缩放不符为 `failed
 - 连续 2 帧未达交接档：prepare 失败并返回 `E_ENV_NOT_READY`，另写一条 `run.signal`（`kind=maa.gate.unknown`，载荷含总分、外观命中数与帧哈希）；截帧失败或帧不是 PNG 返回 `E_ENV_UNREACHABLE`；帧宽高不是 1280×720 返回 `E_ENV_RESOLUTION`，不缩放继续识别。
 - `page_gate=false` 时不截帧、不写证据、不写信号，prepare 在步骤 3 完成后直接放行，行为与未接门控一致。
 - 前三步失败时不做门控，保持原有错误码与语义。
-- 主界面门控（步骤 5）一次约 1.5 秒：adb 截帧约 600 毫秒 ×2、帧间等待 0.3 秒、判定 3.4–4.1 毫秒，预算 2 秒。
+- 主界面门控（步骤 5）的预算为 2 秒[src:evidence/2026-11-28-arknights参数核对.md]：adb 截帧两次、帧间等待后判定，截帧耗时见 [src:evidence/2026-11-15-截帧通道实测.md]，单帧判定耗时见 [src:evidence/2026-11-28-主界面判定基线核对.md]。
 - 步骤 6 在预热窗口内执行；没有预热窗口时，等待计入准备阶段上限。
 - `gui` 模式不做预启动；MAA 启动与资源加载在 `launch` 时发生，计入执行阶段。
 - `reset` 先 `adb disconnect` 再 `adb connect`，结束游戏进程后重新拉起并等它到前台；环境状态回到 `booting` 由内核按探测迁移。
@@ -105,9 +106,9 @@ MAA 启动前剔除 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`，否则上报请
 | `asst.log` | `TaskChainStart` / `TaskChainCompleted` / `TaskChainError` | 任务链粒度信号 |
 | `asst.log` | `SubTaskExtraInfo` 的 `SanityBeforeStage` | 理智采样：`current_sanity` 与 `max_sanity` |
 
-运行期间每 `sample_interval_s` 秒抽一帧，作为卡住判定与画面证据；默认 30 秒。
+运行期间每 `sample_interval_s` 秒抽一帧，作为卡住判定与画面证据；默认 30 秒[src:evidence/2026-11-28-arknights参数核对.md]。
 
-`stop` 先向 MAA 的窗口发 `WM_CLOSE` 请它自己收尾，10 秒宽限期内没退出才结束整棵进程树；没有窗口时直接结束进程树。`recover` 接收内核动作 `restart_script`、`reset_environment`、`abort`；`restart_script` 之下再分重新附着常驻实例、重启脚本、重启游戏三档，`abort` 之下停止脚本并通知。
+`stop` 先向 MAA 的窗口发 `WM_CLOSE` 请它自己收尾，数秒宽限期内没退出才结束整棵进程树；没有窗口时直接结束进程树。`recover` 接收内核动作 `restart_script`、`reset_environment`、`abort`；`restart_script` 之下再分重新附着常驻实例、重启脚本、重启游戏三档，`abort` 之下停止脚本并通知。
 
 ## 验证
 
@@ -125,7 +126,7 @@ script 档按脚本证据判定：脚本启动时把本次运行的日志起点�
 「完成任务: X」点名核对。核对结果写在检查项 `maa-task-set`（全齐 `ok`、有缺失
 `failed` 并列出缺失任务名、没有期望集 `unknown`），脚本日志判定写在检查项
 `maa-script-log`。失败优先于完成：MAA 在单任务出错后仍会打印「任务已全部完成！」，
-历史日志里出现过这种组合（先 9 次任务出错再打印完成行），所以完成行只在没有失败行
+历史日志里出现过同一轮先出现任务出错、再打印完成行的组合，所以完成行只在没有失败行
 时才算数；缺失任务不判 `failed`，只把结论压成 `unknown`。
 
 证据：本次运行的 `gui.log` 段写进证据目录的 `maa-run-guilog.log`，登记为 `log`
@@ -179,7 +180,7 @@ script 档按脚本证据判定：脚本启动时把本次运行的日志起点�
 | `game_launch_timeout_s` | integer | 60 | 游戏启动到前台的时限 |
 | `page_gate` | boolean | `true` | 主界面门控：prepare 拉起游戏后截帧判定主界面，连续两帧确认才放行 |
 | `login_flow` | boolean | `true` | 登录流程：prepare 在游戏到前台后跑登录状态机，到主界面才继续 |
-| `navigation` | boolean | `false` | 登录后导航：prepare 在登录流程之后、主界面门控之前跑有界返回导航，判到主界面才继续；覆盖层、战斗中、截不到帧或预算耗尽（默认 3 次返回）即停手 |
+| `navigation` | boolean | `false` | 登录后导航：prepare 在登录流程之后、主界面门控之前跑有界返回导航，判到主界面才继续；覆盖层、战斗中、截不到帧或预算耗尽（默认上限见 [03](../arknights/03-主界面判定与导航.md)）即停手 |
 | `profile` | string | `Default` | 使用的 MAA 配置名，即整份目标的 `Current` |
 | `tasks` | array | 日常队列 | 每项含 `type`、`name`、`enabled`、`params` |
 | `launch_timeout_s` | integer | 180 | 启动到资源加载完成的上限 |
@@ -200,11 +201,11 @@ script 档按脚本证据判定：脚本启动时把本次运行的日志起点�
 |---|---|---|
 | `gui.log` 出现 `任务出错: X` | `E_SCRIPT_TASK_FAILED` / `maa.task_failed` | 重启 MAA，整条队列重跑一次 |
 | `gui.log` 出现 `游戏掉线，停止任务` | `E_ENV_DISCONNECTED` / `maa.disconnected` | 复位环境后重试一次 |
-| 开始唤醒超时（实测 66 秒） | `E_ENV_WAKE_TIMEOUT` / `maa.wake_timeout` | 重启游戏后重试；连续 2 次停手 |
+| 开始唤醒超时（实测 66 秒[src:evidence/2026-11-28-MAA与日常运行观测.md]） | `E_ENV_WAKE_TIMEOUT` / `maa.wake_timeout` | 重启游戏后重试；连续 2 次停手[src:evidence/2026-11-28-arknights参数核对.md] |
 | MAA 启动到资源加载超时 | `E_SCRIPT_RESOURCE_TIMEOUT` / `maa.resource_timeout` | 停手并通知，不重复冷启动 |
 | MAA 进程退出且无完成行 | `E_SCRIPT_EXITED` / `maa.exited` | 重新启动并重跑一次 |
 | `adb connect` 失败 | `E_ENV_DISCONNECTED` / `maa.adb_unreachable` | 复位 adb 后重试 |
-| 写入配置时 MAA 在运行 | `E_CONFIG_LOCKED`，原因码 `maa.config_locked` | 等待 30 秒，仍在运行则停止 MAA 后重试 |
+| 写入配置时 MAA 在运行 | `E_CONFIG_LOCKED`，原因码 `maa.config_locked` | 等待 30 秒[src:evidence/2026-11-28-arknights参数核对.md]，仍在运行则停止 MAA 后重试 |
 | PostActions 被外部改成退出游戏或退出模拟器 | 重写为 `ExitSelf`；`meta.conflicts` 记 `E_CONFIG_CONFLICT`（原因码 `maa.post_actions_conflict`） | 记冲突，继续运行 |
 | 结束画面无法归类 | `E_VERIFY_UNKNOWN_SCREEN` / `maa.unknown_screen` | 先请 Advisor 分诊；不可用时复位后重试一次 |
 | 截图或日志证据缺失 | `E_VERIFY_NO_EVIDENCE` / `maa.no_evidence` | 记 `unknown`，不重试 |
@@ -214,42 +215,23 @@ script 档按脚本证据判定：脚本启动时把本次运行的日志起点�
 
 | 内核动作 | MAA 内部动作 | 触发 | 行为 | 上限 |
 |---|---|---|---|---|
-| `restart_script` | 重启脚本 | 任务出错、进程消失 | 重启 MAA 并重跑队列 | 1 次/attempt |
-| `restart_script` | 重启游戏 | 唤醒超时、界面卡死 | 关闭并拉起游戏，等到主界面 | 2 次/attempt |
+| `restart_script` | 重启脚本 | 任务出错、进程消失 | 重启 MAA 并重跑队列 | 1 次/attempt[src:evidence/2026-11-28-arknights参数核对.md] |
+| `restart_script` | 重启游戏 | 唤醒超时、界面卡死 | 关闭并拉起游戏，等到主界面 | 2 次/attempt[src:evidence/2026-11-28-arknights参数核对.md] |
 | `restart_script` | 重新附着 | MAA 仍在运行、绑定会话丢失 | 重新附着常驻实例，不重启 | 不限 |
-| `reset_environment` | 复位环境 | 掉线、adb 失联 | 断开并重连 adb，按需重启模拟器 | 1 次/attempt |
+| `reset_environment` | 复位环境 | 掉线、adb 失联 | 断开并重连 adb，按需重启模拟器 | 1 次/attempt[src:evidence/2026-11-28-arknights参数核对.md] |
 | `abort` | 停手并通知 | 预算用尽、分辨率不符、连续掉线 | 停止脚本，发通知并附截图与原因 | 终态 |
 
 内核枚举只有 `retry`、`reset_environment`、`restart_script`、`abort` 四种动作；重启游戏、重新附着、停手并通知是插件在 `restart_script` 与 `abort` 之下的分解，不进入内核枚举。恢复动作由内核按恢复策略路由，插件只执行动作并返回结果；动作本身不产生 `Verdict`。
 
 ## 实测数据
 
-单次冷启动时间线（2026-10-20）：
+MAA 启动到资源加载完成、`RunDirectly` 自动进入任务链的时延、连接耗时与开始唤醒出错的单次耗时，见 [src:evidence/2026-11-28-MAA与日常运行观测.md]。
 
-| 时刻 | 事件 | 间隔 |
-|---|---|---|
-| 03:05:52 | MAA 启动 | — |
-| 03:07:04 | 资源加载完成 | 72 秒 |
-| 03:07:14 | 连接模拟器 | 10 秒 |
-| 03:07:20 | 开始唤醒 | 6 秒 |
-| 03:08:26 | 开始唤醒出错 | 66 秒 |
-| 03:10:09 | 9 个任务全部失败 | 整轮 2 分 49 秒 |
+单次冷启动时间线与各项操作耗时（2026-10-20 实测）见 [src:evidence/2026-12-06-MAA冷启动时间线与操作耗时.md]。
 
-操作耗时：
+原生通道与 adb 通道的截帧耗时对照、像素均值差、单次离群与热更期劣化，见 [src:evidence/2026-11-15-截帧通道实测.md] 与 [src:evidence/2026-11-17-热更与冷启动三连.md]。主界面锚点判定的单帧耗时、冻结样本构成与判定基线，见 [src:evidence/2026-11-28-主界面判定基线核对.md]。模拟器冷启动与登录链路各段耗时，见 [src:evidence/2026-11-17-热更与冷启动三连.md]。
 
-| 动作 | 耗时 |
-|---|---|
-| 模拟器与游戏冷启动 | 约 55 秒 |
-| `adb connect` | 32 毫秒 |
-| adb 点击 | 55 毫秒 |
-| adb 截图（1280×720 PNG） | 约 600 毫秒 |
-| MuMu 原生截图 | 10 到 150 毫秒 |
-| 主界面锚点判定 | 单帧 3.2 到 9.2 毫秒、中位 3.4（42 帧，含位置通道） |
-| ROI 模板匹配 | 约 7 毫秒 |
-| 全屏单模板匹配 | 100 到 190 毫秒 |
-| 全屏五模板单帧 | 775 毫秒，超出 200 毫秒预算 |
-
-29 天统计：开跑 60 次，完成 44 次，掉线 8 次，3 轮任务出错。断线是高频故障，掉线恢复与预热是插件的两条主路径。
+29 天窗口统计：开跑 60 次，完成 44 次，掉线 8 次，3 轮任务出错[src:evidence/2026-11-28-MAA与日常运行观测.md]。断线是高频故障，掉线恢复与预热是插件的两条主路径。
 
 ## 边界
 
