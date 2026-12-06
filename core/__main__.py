@@ -103,13 +103,11 @@ def _parse_arguments(tokens: list[str]) -> argparse.Namespace | None:
 
 def _run_serve_command(arguments: argparse.Namespace) -> int:
     """常驻核心子命令：装配日志、停机处理与计划任务注册开关后进入 serve。"""
-    from core.hostops.serve import ServeOptions, install_stop_handlers, run_serve
-    from core.logging import DailyRotatingJsonLineLogger
+    from core.hostops.serve import build_serve_options, run_serve
 
     data_root = Path(arguments.data_root)
-    options = ServeOptions(
-        log=DailyRotatingJsonLineLogger(data_root / "logs"),
-        stop=install_stop_handlers(),
+    options = build_serve_options(
+        data_root,
         register_tasks=not arguments.no_register_tasks,
         run_timesync=not arguments.no_timesync,
     )

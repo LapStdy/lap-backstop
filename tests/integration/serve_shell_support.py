@@ -25,11 +25,14 @@ from core.jobs.run_service import JobRunService
 from core.plugins.registry import PluginCapabilities, PluginRegistry
 from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, FakeVerifier
 from storage.repositories.job_runs import NewRun
-from tests.hostops_support import no_window_flags
+from tests.hostops_support import no_window_flags, unique_mutex_name
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WAIT_SECONDS = 30.0
 THREAD_T0 = datetime(2026, 10, 25, 8, 0, tzinfo=UTC)
+# 测试侧 serve 子进程的互斥量名按 pytest 进程唯一：本机常驻核心占着生产名时不与它相撞；
+# 同一进程内的用例共用一个名字，第二实例的用例因此仍能验证退出码 3。
+TEST_SERVE_MUTEX_NAME = unique_mutex_name("serve-child")
 
 
 def _loop_options(clock: VirtualClock, stop: threading.Event) -> ServeOptions:
@@ -155,26 +158,35 @@ def wait_for_heartbeat_pid(path: Path, pid: int, timeout: float = WAIT_SECONDS) 
     raise AssertionError(f"{timeout:g} 秒内心跳未更新为 pid {pid}")
 
 
+def serve_child_command(data_root: Path, mutex_name: str = TEST_SERVE_MUTEX_NAME) -> list[str]:
+    """测试侧 serve 入口的命令行：与 CLI 共用装配，只换单实例互斥量名。"""
+    return [
+        sys.executable,
+        "-m",
+        "tests.integration.serve_child",
+        "--data-root",
+        str(data_root),
+        "--mutex-name",
+        mutex_name,
+    ]
+
+
+def serve_child_env() -> dict[str, str]:
+    """子进程环境：UTF-8 模式让日志与报错里的中文不乱码。"""
+    return {**os.environ, "PYTHONUTF8": "1"}
+
+
 def spawn_serve(data_root: Path) -> subprocess.Popen[bytes]:
-    """拉起 serve 子进程；stdout/stderr 留管道便于排障，独立控制台不连累调用者。
+    """拉起测试侧 serve 子进程；stdout/stderr 留管道便于排障，独立控制台不连累调用者。
 
     子进程跳过计划任务注册与系统校时：测试环境不改宿主的 schtasks，也不动系统时钟。
     """
     return subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "core",
-            "serve",
-            "--data-root",
-            str(data_root),
-            "--no-register-tasks",
-            "--no-timesync",
-        ],
+        serve_child_command(data_root),
         cwd=REPO_ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={**os.environ, "PYTHONUTF8": "1"},
+        env=serve_child_env(),
         creationflags=no_window_flags(),
     )
 
