@@ -31,7 +31,9 @@ from pathlib import Path
 DEFAULT_ROOT = "."
 DEFAULT_DOCS = "docs"
 DEFAULT_FACTS_NAME = "guarded_facts.toml"
-SKIP_PARTS = frozenset({".git", ".agents", ".dsh-memory", "node_modules", "archive"})
+SKIP_PARTS = frozenset(
+    {".git", ".agents", ".dsh-memory", ".dsh-pilot", "node_modules", "archive"}
+)
 FENCE = re.compile(r"^\s*(?:```|~~~)")
 MAX_FACTS = 10
 

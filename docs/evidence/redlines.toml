@@ -1,7 +1,7 @@
-# 文档红线计数：三个文档检查器在 2026-11-29 的实测值。
-# 门禁只允许下降：current > recorded 即失败，下降后手工下调本文件。
+# 文档红线计数：三个文档检查器的实测值。2026-12-06 起三项均为 0：文档重写收口后
+# 不再允许任何新增；门禁只允许下降：current > recorded 即失败，下降后手工下调本文件。
 # 条目名对应 scripts/check_doc_redlines.py 的 CHECKS。
 
-nature = 27
-single_source = 2
-bare_numbers = 63
+nature = 0
+single_source = 0
+bare_numbers = 0
