@@ -17,13 +17,17 @@ from pathlib import Path
 from typing import Any
 
 from contracts import RunContext, ScriptHandle, ScriptObservation
+from core.api.store import all_settings, put_settings
 from core.clock import VirtualClock
 from core.hostops import tasks, timesync
+from core.hostops.doctor import DATABASE_FILENAME
 from core.hostops.heartbeat import read_heartbeat
 from core.hostops.serve import ServeOptions
 from core.jobs.run_service import JobRunService
+from core.listen_policy import API_PORT_KEY
 from core.plugins.registry import PluginCapabilities, PluginRegistry
 from plugins.fake.plugin import FakeEnvironmentProvider, FakeScriptAdapter, FakeVerifier
+from storage import migrate, open_database
 from storage.repositories.job_runs import NewRun
 from tests.hostops_support import no_window_flags, unique_mutex_name
 
@@ -176,11 +180,27 @@ def serve_child_env() -> dict[str, str]:
     return {**os.environ, "PYTHONUTF8": "1"}
 
 
+def isolate_serve_port(data_root: Path) -> None:
+    """把测试数据根的 api.port 预置成 0：监听端口交给内核分配，不占本机常驻核心的 8787。
+
+    已有 api.port 的数据根原样保留：用例自己安排的监听配置优先。
+    """
+    connection = open_database(data_root / DATABASE_FILENAME)
+    try:
+        migrate(connection)
+        if API_PORT_KEY not in all_settings(connection):
+            put_settings(connection, {API_PORT_KEY: 0}, at=datetime.now(UTC))
+    finally:
+        connection.close()
+
+
 def spawn_serve(data_root: Path) -> subprocess.Popen[bytes]:
     """拉起测试侧 serve 子进程；stdout/stderr 留管道便于排障，独立控制台不连累调用者。
 
     子进程跳过计划任务注册与系统校时：测试环境不改宿主的 schtasks，也不动系统时钟。
+    数据根先隔离监听端口：本机常驻核心占着缺省端口时，测试实例仍能绑到随机端口。
     """
+    isolate_serve_port(data_root)
     return subprocess.Popen(
         serve_child_command(data_root),
         cwd=REPO_ROOT,

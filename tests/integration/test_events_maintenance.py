@@ -35,6 +35,7 @@ from core.supervisor import Supervisor
 from storage import migrate, open_database
 from storage.repositories.events import GLOBAL_EVENTS_KEEP, EventLog
 from tests.hostops_support import unique_mutex_name
+from tests.integration.serve_shell_support import isolate_serve_port
 from tests.notify_support import ENABLED, StubChannel, record_outcomes_within
 
 NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
@@ -278,6 +279,7 @@ def test_serve_loop_survives_prune_failure_and_keeps_ticking(
 
 
 def test_run_serve_executes_prune_once_and_survives_restart(tmp_path: Path) -> None:
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-events-maintenance"),
         clock=VirtualClock(NOW),
