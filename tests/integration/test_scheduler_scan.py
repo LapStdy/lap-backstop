@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from contracts import RunState
+from contracts import Logger, RunState
 from core.api.store import put_settings
 from core.clock import VirtualClock
 from core.hostops.timesync import CATCH_UP_PAUSED_KEY
 from core.jobs.run_service import JobRunService
-from core.scheduler.scan import ScheduleScanner
+from core.scheduler.scan import PAST_DEADLINE_EVENT, InvalidRowReporter, ScheduleScanner
 from storage import migrate, open_database
 from storage.repositories.schedules import ScheduleRepository
 
@@ -25,6 +26,37 @@ SCHEDULE_ID = "schedule-1"
 BAD_ROW_ID = "schedule-bad"
 
 Env = tuple[sqlite3.Connection, VirtualClock, JobRunService, ScheduleScanner]
+
+
+class RecordingLog:
+    """记录结构化日志调用；断言扫描留痕的内容与次数。"""
+
+    def __init__(self) -> None:
+        self.entries: list[tuple[str, Mapping[str, Any]]] = []
+
+    def debug(self, fields: Mapping[str, Any]) -> None:
+        self.entries.append(("debug", fields))
+
+    def info(self, fields: Mapping[str, Any]) -> None:
+        self.entries.append(("info", fields))
+
+    def warn(self, fields: Mapping[str, Any]) -> None:
+        self.entries.append(("warn", fields))
+
+    def error(self, fields: Mapping[str, Any]) -> None:
+        self.entries.append(("error", fields))
+
+
+def _discard_event(event: str, payload: Mapping[str, Any]) -> None:
+    """事件出口：本文件的观测断言只看日志。"""
+
+
+def scanner_with_log(env: Env, log: Logger) -> ScheduleScanner:
+    """带日志出口的扫描器；坏行边沿状态归这个实例。"""
+    connection, clock, runs, _scanner = env
+    return ScheduleScanner(
+        connection, clock, runs, invalid_rows=InvalidRowReporter(log, _discard_event)
+    )
 
 
 def insert_template(connection: sqlite3.Connection) -> None:
@@ -272,6 +304,53 @@ def test_catch_up_skip_creates_nothing(
     assert read_next_run(connection) == T0 + timedelta(hours=5)
 
 
+def test_catch_up_drops_occurrence_past_deadline(env: Env) -> None:
+    """错过点的截止时间已过就不再建 run：出生即 failed 只会产生失败通知噪声。"""
+    connection, _clock, _runs, _scanner = env
+    log = RecordingLog()
+    scanner = scanner_with_log(env, log)
+    insert_schedule(
+        connection,
+        ScheduleSeed(
+            next_run_at=T0 - timedelta(hours=21),
+            kind="cron",
+            expr="0 3 * * *",
+            deadline_minutes=180,
+        ),
+    )
+    created = scanner.tick(T0 + timedelta(hours=10))
+    assert created == ()
+    assert run_count(connection) == 0
+    assert read_next_run(connection) == T0 + timedelta(days=1, hours=3)
+    warns = [fields for level, fields in log.entries if level == "warn"]
+    assert len(warns) == 1
+    assert warns[0]["event"] == PAST_DEADLINE_EVENT
+    assert warns[0]["schedule_id"] == SCHEDULE_ID
+    assert warns[0]["skipped"] == 1
+    assert warns[0]["scheduled_at"] == (T0 + timedelta(hours=3)).isoformat()
+    assert warns[0]["deadline_at"] == (T0 + timedelta(hours=6)).isoformat()
+
+
+def test_catch_up_keeps_occurrence_inside_deadline(env: Env) -> None:
+    """截止时间未过的正常补跑照旧建 run；跳过只针对已经来不及的发生点。"""
+    connection, _clock, _runs, _scanner = env
+    log = RecordingLog()
+    scanner = scanner_with_log(env, log)
+    insert_schedule(
+        connection,
+        ScheduleSeed(
+            next_run_at=T0 - timedelta(hours=21),
+            kind="cron",
+            expr="0 3 * * *",
+            deadline_minutes=180,
+        ),
+    )
+    created = scanner.tick(T0 + timedelta(hours=4))
+    assert len(created) == 1
+    assert created[0].scheduled_at == T0 + timedelta(hours=3)
+    assert [fields for level, fields in log.entries if level == "warn"] == []
+
+
 def test_repeated_tick_is_idempotent(
     env: Env,
 ) -> None:
@@ -331,6 +410,23 @@ def test_catch_up_resumes_once_pause_is_cleared(
     created = scanner.tick(T0 + timedelta(hours=4))
     assert len(created) == 1
     assert created[0].scheduled_at == T0 + timedelta(hours=4)
+
+
+def test_catch_up_paused_does_not_preheat(env: Env) -> None:
+    """补跑暂停期间预热分支也不建 run：时钟不可信时不提前占租约。"""
+    connection, _clock, _runs, scanner = env
+    insert_schedule(
+        connection,
+        ScheduleSeed(next_run_at=T0 + timedelta(hours=1), preheat_minutes=30),
+    )
+    set_catch_up_paused(connection, True)
+    assert scanner.tick(T0 + timedelta(minutes=40)) == ()
+    assert run_count(connection) == 0
+    assert read_next_run(connection) == T0 + timedelta(hours=1)
+    set_catch_up_paused(connection, False)
+    created = scanner.tick(T0 + timedelta(minutes=41))
+    assert len(created) == 1
+    assert created[0].scheduled_at == T0 + timedelta(hours=1)
 
 
 def test_invalid_cron_row_is_skipped_and_other_rows_advance(env: Env) -> None:

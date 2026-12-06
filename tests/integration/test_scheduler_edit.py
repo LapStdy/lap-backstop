@@ -163,6 +163,82 @@ def test_put_at_kind_recomputes_next_run(env: Env) -> None:
     assert created[0].scheduled_at == at_point
 
 
+def test_put_keeps_expired_at_when_untouched(env: Env) -> None:
+    """已过期的 at 行仍可改名：拒绝口径只针对保存请求新写入的过去时刻。"""
+    app, _connection, clock, _scanner, _repository = env
+    schedule_id = create_interval_schedule(app, expr=60)
+    at_point = T0 + timedelta(minutes=30)
+    updated = call(
+        app,
+        "PUT",
+        f"/api/v1/schedules/{schedule_id}",
+        {"kind": "at", "at": at_point.isoformat()},
+    )
+    assert updated.status == 200
+    clock.jump_to(at_point + timedelta(hours=1))
+    renamed = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"name": "改名"})
+    assert renamed.status == 200
+    assert body_of(renamed)["schedule"]["at"] == at_point.isoformat()
+    displaced = call(
+        app,
+        "PUT",
+        f"/api/v1/schedules/{schedule_id}",
+        {"at": (at_point - timedelta(hours=2)).isoformat()},
+    )
+    assert displaced.status == 400
+    assert body_of(displaced)["error"]["code"] == "E_CONFIG"
+
+
+def test_put_allows_unchanged_unreachable_cron(env: Env) -> None:
+    """既有不可达 cron 行仍可改名或停用：拒绝只针对本次保存新写入的表达式。"""
+    app, connection, _clock, _scanner, _repository = env
+    created = call(
+        app,
+        "POST",
+        "/api/v1/schedules",
+        {
+            "name": "历史行",
+            "kind": "cron",
+            "expr": "0 4 * * *",
+            "job_template_id": TEMPLATE_ID,
+            "timezone": "UTC",
+        },
+    )
+    assert created.status == 201
+    schedule_id = str(body_of(created)["schedule"]["id"])
+    connection.execute("UPDATE schedules SET expr = '0 0 30 2 *' WHERE id = ?", (schedule_id,))
+    connection.commit()
+    disabled = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"enabled": False})
+    assert disabled.status == 200
+    assert body_of(disabled)["schedule"]["enabled"] is False
+    renamed = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"name": "改名"})
+    assert renamed.status == 200
+    rewritten = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"expr": "0 0 31 4 *"})
+    assert rewritten.status == 400
+    assert body_of(rewritten)["error"]["code"] == "E_CONFIG"
+
+
+def test_create_at_replay_survives_passed_time(env: Env) -> None:
+    """带幂等键的 at 新建重放不按当前时刻重判：首次保存已定案，重放返回原行。"""
+    app, _connection, clock, _scanner, _repository = env
+    at_point = T0 + timedelta(minutes=30)
+    body = {
+        "name": "定点跑",
+        "kind": "at",
+        "at": at_point.isoformat(),
+        "job_template_id": TEMPLATE_ID,
+        "timezone": "UTC",
+    }
+    payload = json.dumps(body).encode("utf-8")
+    headers = {"authorization": f"Bearer {TOKEN}", "idempotency-key": "at-once"}
+    first = app.handle(ApiRequest("POST", "/api/v1/schedules", {}, headers, payload))
+    assert first.status == 201
+    clock.jump_to(at_point + timedelta(hours=1))
+    replay = app.handle(ApiRequest("POST", "/api/v1/schedules", {}, headers, payload))
+    assert replay.status == 200
+    assert body_of(replay)["schedule"]["id"] == body_of(first)["schedule"]["id"]
+
+
 def test_put_name_only_keeps_next_run(env: Env) -> None:
     """不改发生点字段的编辑不动 next_run_at。"""
     app, connection, _clock, scanner, _repository = env

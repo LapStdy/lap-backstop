@@ -194,6 +194,58 @@ def test_create_at_kind_requires_timestamp(app: ApiApp) -> None:
     assert body_of(created)["schedule"]["at"] == "2026-10-27T10:00:00+08:00"
 
 
+def test_create_rejects_unreachable_cron(app: ApiApp) -> None:
+    """日历上不可能命中的 cron 保存即拒：否则它每轮扫描重算且永远不触发。"""
+    for expression in ("0 0 30 2 *", "0 0 31 4,6,9,11 *"):
+        response = call(
+            app, "POST", "/api/v1/schedules", CallOptions(body={**MINIMAL, "expr": expression})
+        )
+        assert response.status == 400
+        assert error_code_of(response) == "E_CONFIG"
+    listing = call(app, "GET", "/api/v1/schedules")
+    assert body_of(listing)["schedules"] == []
+
+
+def test_create_rejects_malformed_cron(app: ApiApp) -> None:
+    """cron 解析失败也不许落库：否则坏表达式每轮扫描只产生一条坏行报告。"""
+    response = call(
+        app, "POST", "/api/v1/schedules", CallOptions(body={**MINIMAL, "expr": "0 3 * *"})
+    )
+    assert response.status == 400
+    assert error_code_of(response) == "E_CONFIG"
+
+
+def test_create_rejects_at_not_later_than_now(app: ApiApp) -> None:
+    """kind=at 的时刻必须晚于保存时刻；已到或已过的时刻保存后不会再触发。"""
+    for moment in ("2026-10-26T08:59:00+00:00", "2026-10-26T09:00:00+00:00"):
+        response = call(
+            app,
+            "POST",
+            "/api/v1/schedules",
+            CallOptions(body={**MINIMAL, "kind": "at", "at": moment}),
+        )
+        assert response.status == 400
+        assert error_code_of(response) == "E_CONFIG"
+    listing = call(app, "GET", "/api/v1/schedules")
+    assert body_of(listing)["schedules"] == []
+
+
+def test_put_rejects_past_at(app: ApiApp) -> None:
+    """修改时把发生点改成一个已过去的时刻同样拒绝，原行保持不变。"""
+    created = call(app, "POST", "/api/v1/schedules", CallOptions(body=MINIMAL))
+    schedule_id = str(body_of(created)["schedule"]["id"])
+    response = call(
+        app,
+        "PUT",
+        f"/api/v1/schedules/{schedule_id}",
+        CallOptions(body={"kind": "at", "at": "2026-10-26T08:00:00+00:00"}),
+    )
+    assert response.status == 400
+    assert error_code_of(response) == "E_CONFIG"
+    detail = call(app, "GET", f"/api/v1/schedules/{schedule_id}")
+    assert body_of(detail)["schedule"]["kind"] == "cron"
+
+
 def test_get_and_list_roundtrip(app: ApiApp) -> None:
     created = call(app, "POST", "/api/v1/schedules", CallOptions(body=MINIMAL))
     schedule_id = body_of(created)["schedule"]["id"]
