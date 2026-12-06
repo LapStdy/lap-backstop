@@ -32,6 +32,8 @@ from storage.repositories.schedules import ScheduleRepository, ScheduleRow
 
 # docs/04-契约-接口.md core.event 取值：调度行无法还原成调度语义，本轮跳过该行。
 ROW_INVALID_EVENT = "scheduler.row_invalid"
+# 日志行标识，不是 core.event 的取值：补跑的发生点连截止时间都已过，本轮不建 run。
+PAST_DEADLINE_EVENT = "scheduler.catch_up_past_deadline"
 # 隔离只捕数据形态错误；sqlite3.Error、OSError、断言与其余程序错误一律上抛。
 ROW_DATA_ERRORS: tuple[type[Exception], ...] = (TypeError, ValueError, OverflowError)
 
@@ -75,6 +77,10 @@ class InvalidRowReporter:
     def observe_valid(self, schedule_id: str) -> None:
         """行恢复可还原时清掉边沿；之后再变坏要重新报告。"""
         self._invalid.discard(schedule_id)
+
+    def warn(self, fields: Mapping[str, Any]) -> None:
+        """坏行边沿以外的扫描留痕：与坏行报告共用同一日志装配。"""
+        self._log.warn(fields)
 
 
 class ScheduleScanner:
@@ -151,6 +157,9 @@ class ScheduleScanner:
             # 时钟不可信期间的欠账不补，等暂停解除后从下一个发生点继续。
             occurrences = () if paused else plan_missed(spec, moment)
             is_due = True
+        elif paused:
+            # 暂停期间不建预热运行：时钟不可信时提前占租约，收口时预算也算不准。
+            return ()
         else:
             # 预热只提前建 run，不推进 next_run_at：发生点保持到到点，由到点分支推进；
             # 窗口内重复扫描命中幂等键，不重复建（docs/09 预热）。
@@ -159,10 +168,42 @@ class ScheduleScanner:
         with transaction(self._connection):
             if not self._is_row_unchanged(row):
                 return ()
+            if is_due:
+                occurrences = self._drop_past_deadline(row, occurrences, moment)
             created = self._create_runs(row, moment, occurrences)
             if is_due:
                 self._set_next_run(spec, moment)
         return tuple(created)
+
+    def _drop_past_deadline(
+        self,
+        row: ScheduleRow,
+        occurrences: tuple[Occurrence, ...],
+        moment: datetime,
+    ) -> tuple[Occurrence, ...]:
+        """截止时间已过的发生点不再建 run：出生即失败只会产生失败通知噪声。"""
+        dropped = [
+            occurrence
+            for occurrence in occurrences
+            if _deadline_at(row, occurrence.scheduled_at) <= moment
+        ]
+        if not dropped:
+            return occurrences
+        newest = max(dropped, key=lambda occurrence: occurrence.scheduled_at)
+        self._invalid_rows.warn(
+            {
+                "event": PAST_DEADLINE_EVENT,
+                "schedule_id": row.id,
+                "skipped": len(dropped),
+                "scheduled_at": newest.scheduled_at.isoformat(),
+                "deadline_at": _deadline_at(row, newest.scheduled_at).isoformat(),
+            }
+        )
+        return tuple(
+            occurrence
+            for occurrence in occurrences
+            if _deadline_at(row, occurrence.scheduled_at) > moment
+        )
 
     def _create_runs(
         self,
@@ -253,5 +294,10 @@ def _new_run(row: ScheduleRow, occurrence: Occurrence, created_at: datetime) -> 
         created_at=created_at,
         idempotency_key=scheduled_idempotency_key(row.id, occurrence.scheduled_at),
         priority=row.priority,
-        deadline_at=occurrence.scheduled_at + timedelta(minutes=row.deadline_minutes),
+        deadline_at=_deadline_at(row, occurrence.scheduled_at),
     )
+
+
+def _deadline_at(row: ScheduleRow, scheduled_at: datetime) -> datetime:
+    """发生点的截止时刻：计划时间加调度的 deadline_minutes。"""
+    return scheduled_at + timedelta(minutes=row.deadline_minutes)

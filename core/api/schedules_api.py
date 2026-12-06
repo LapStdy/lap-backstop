@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -32,6 +32,7 @@ from core.api.fields import (
 from core.api.runs_api import run_json
 from core.api.wire import ApiResponse, check_if_match, content_etag
 from core.jobs.run_service import JobRunService
+from core.scheduler.cron import CronSyntaxError, parse_cron
 from core.text_limits import NAME_MAX_CHARS
 from storage.db.transaction import transaction
 from storage.defaults import default
@@ -138,11 +139,17 @@ def create_schedule(ctx: RequestCtx) -> ApiResponse:
     values = schedule_values(body_object(ctx), existing=None)
     _require_template(ctx, str(values["job_template_id"]))
     schedule_id = _new_schedule_id(ctx.headers.get("idempotency-key"))
+    replay = catalog_store.schedule_row(ctx.connection, schedule_id)
+    if replay is not None:
+        # 幂等命中回放既有行，不按当前时刻重判计划可达性：首次保存已定案。
+        return ApiResponse(status=200, payload={"schedule": replay}, etag=content_etag(replay))
+    now = ctx.clock.utc_now()
+    _require_schedulable(values, now)
     with transaction(ctx.connection):
         created = catalog_store.insert_schedule(
             ctx.connection,
             {**values, "id": schedule_id},
-            at=ctx.clock.utc_now(),
+            at=now,
         )
     row = catalog_store.schedule_row(ctx.connection, schedule_id)
     if row is None:
@@ -164,6 +171,7 @@ def put_schedule(ctx: RequestCtx) -> ApiResponse:
     values = schedule_values(body_object(ctx), existing=row)
     _require_template(ctx, str(values["job_template_id"]))
     now = ctx.clock.utc_now()
+    _require_schedulable(values, now, current=row)
     with transaction(ctx.connection):
         updated = catalog_store.update_schedule(ctx.connection, ctx.params["id"], values, at=now)
         if updated and _is_reschedule_needed(row, values):
@@ -263,6 +271,60 @@ def _normalize(merged: dict[str, Any]) -> None:
         merged["at"] = require_timestamp(merged, "at")
     if merged["window_minutes"] > merged["deadline_minutes"]:
         raise ContractError(ErrorCode.CONFIG, "window_minutes 不能超过 deadline_minutes")
+
+
+def _require_schedulable(
+    values: Mapping[str, Any],
+    now: datetime,
+    current: Mapping[str, Any] | None = None,
+) -> None:
+    """拒绝保存后永远不会再触发的计划。
+
+    Args:
+        values: 规范化后的完整列值。
+        now: 保存时刻，用于判定 at 是否已过去。
+        current: 修改场景的当前行；用于放行未改动的既有 at。
+
+    Raises:
+        ContractError: 计划不可达（E_CONFIG）。
+    """
+    if values["kind"] == "at":
+        _require_future_at(values, now, current)
+    elif values["kind"] == "cron":
+        _require_reachable_cron(str(values["expr"]))
+
+
+def _require_future_at(
+    values: Mapping[str, Any],
+    now: datetime,
+    current: Mapping[str, Any] | None,
+) -> None:
+    """at 必须晚于保存时刻。
+
+    既有 at 行保持原 at 不变时放行：这类行来自已执行过的计划，拒绝会让它们无法
+    改名或停用；「已过去」只针对本次保存新写入的时刻。
+    """
+    if current is not None and current.get("kind") == "at" and current.get("at") == values["at"]:
+        return
+    moment = datetime.fromisoformat(str(values["at"]))
+    if moment <= now:
+        raise ContractError(
+            ErrorCode.CONFIG,
+            "kind=at 的 at 必须晚于保存时刻，否则保存后不会再触发",
+        )
+
+
+def _require_reachable_cron(expr: str) -> None:
+    """cron 必须能解析且能在公历日历上命中至少一天。"""
+    try:
+        cron = parse_cron(expr)
+    except CronSyntaxError as error:
+        raise ContractError(ErrorCode.CONFIG, f"cron 表达式不合法：{error}") from error
+    if not cron.has_calendar_day():
+        raise ContractError(
+            ErrorCode.CONFIG,
+            "cron 在公历日历上永远不会命中：被限定的月份没有对应的日号",
+        )
 
 
 def _is_reschedule_needed(current: Mapping[str, Any], values: Mapping[str, Any]) -> bool:

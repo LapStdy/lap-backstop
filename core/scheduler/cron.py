@@ -10,6 +10,21 @@ from dataclasses import dataclass
 from datetime import date
 
 FIELD_RANGES: tuple[tuple[int, int], ...] = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+# 每个月的最大日号：二月按闰年取 29，闰日最长隔八年出现一次，日历上仍算可达。
+_MAX_DAY_OF_MONTH = {
+    1: 31,
+    2: 29,
+    3: 31,
+    4: 30,
+    5: 31,
+    6: 30,
+    7: 31,
+    8: 31,
+    9: 30,
+    10: 31,
+    11: 30,
+    12: 31,
+}
 
 
 class CronSyntaxError(ValueError):
@@ -41,6 +56,18 @@ class CronSpec:
         if self.day_of_month_restricted and self.day_of_week_restricted:
             return day_of_month_match or day_of_week_match
         return day_of_month_match and day_of_week_match
+
+    def has_calendar_day(self) -> bool:
+        """是否存在至少一个公历日期能满足日约束。
+
+        日与周同时被限定时按「或」命中，周字段非空，被限定的每个月总能找到命中日；
+        只限定日时，需要某个被限定月放得下某个被限定日号（二月按闰日算）。
+        """
+        if self.day_of_week_restricted:
+            return True
+        return any(
+            day <= _MAX_DAY_OF_MONTH[month] for month in self.months for day in self.days_of_month
+        )
 
 
 def parse_cron(expression: str) -> CronSpec:

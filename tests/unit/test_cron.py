@@ -61,3 +61,20 @@ def test_invalid_cron_is_rejected(expression: str) -> None:
 def test_names_are_not_supported() -> None:
     with pytest.raises(CronSyntaxError):
         parse_cron("0 0 * JAN *")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["0 0 * * *", "0 0 29 2 *", "0 0 31 1,2 *", "0 0 30 2 1", "0 0 30 2,4,6,9,11 *"],
+)
+def test_calendar_reachable_expressions(expression: str) -> None:
+    assert parse_cron(expression).has_calendar_day()
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["0 0 30 2 *", "0 0 31 2 *", "0 0 31 4 *", "0 0 31 4,6,9,11 *", "0 0 31 2,4 *"],
+)
+def test_calendar_unreachable_expressions(expression: str) -> None:
+    """被限定月的日历日都放不下被限定的日号，则这个 cron 永远不会命中。"""
+    assert not parse_cron(expression).has_calendar_day()
