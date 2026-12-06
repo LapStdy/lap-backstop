@@ -99,7 +99,7 @@ class _QuietProcessHost:
     def request_stop(self, pid: int) -> bool:
         return False
 
-    def terminate(self, pid: int) -> None:
+    def terminate(self, pid: int, *, expected_started_at: str | None = None) -> None:
         return None
 
 

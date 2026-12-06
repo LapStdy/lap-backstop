@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,7 @@ class _FakeProcessHost:
         self.started: list[tuple[Path, Path]] = []
         self.stop_calls: list[int] = []
         self.terminate_calls: list[int] = []
+        self.terminate_identities: list[str | None] = []
         self._alive = False
 
     def start(self, executable: Path, working_dir: Path) -> int:
@@ -93,8 +95,9 @@ class _FakeProcessHost:
         self.stop_calls.append(pid)
         return self.stop_requested
 
-    def terminate(self, pid: int) -> None:
+    def terminate(self, pid: int, *, expected_started_at: str | None = None) -> None:
         self.terminate_calls.append(pid)
+        self.terminate_identities.append(expected_started_at)
         if self.terminate_works:
             self._alive = False
 
@@ -191,6 +194,29 @@ def test_stop_force_terminates_without_window_request(tmp_path: Path) -> None:
     assert result.ok is True
     assert host.stop_calls == []
     assert host.terminate_calls == [4321]
+
+
+def test_stop_force_passes_handle_launched_at_as_expected_identity(tmp_path: Path) -> None:
+    """强杀前把句柄记录的启动时刻交给进程端口，供其核对 pid 是否已被别的进程复用。"""
+    host = _FakeProcessHost(alive_checks=10_000)
+    script, _clock = _script(host)
+    ctx = make_context(tmp_path)
+    handle = script.launch(SCRIPT, ctx)
+    result = script.stop(handle, ctx, StopMode.FORCE)
+    assert result.ok is True
+    assert host.terminate_identities == [NOW.isoformat()]
+
+
+def test_stop_force_without_launched_at_passes_no_identity(tmp_path: Path) -> None:
+    """句柄没有启动时刻时传 None：端口退回只按 pid 收尾，残留进程仍要被收掉。"""
+    host = _FakeProcessHost(alive_checks=10_000)
+    script, _clock = _script(host)
+    ctx = make_context(tmp_path)
+    handle = script.launch(SCRIPT, ctx)
+    meta = {key: value for key, value in handle.meta.items() if key != "launched_at"}
+    result = script.stop(replace(handle, meta=meta), ctx, StopMode.FORCE)
+    assert result.ok is True
+    assert host.terminate_identities == [None]
 
 
 def test_stop_reports_failure_when_process_survives_kill(tmp_path: Path) -> None:
