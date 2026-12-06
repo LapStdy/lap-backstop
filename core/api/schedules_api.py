@@ -291,7 +291,7 @@ def _require_schedulable(
     if values["kind"] == "at":
         _require_future_at(values, now, current)
     elif values["kind"] == "cron":
-        _require_reachable_cron(str(values["expr"]))
+        _require_reachable_cron(str(values["expr"]), current)
 
 
 def _require_future_at(
@@ -314,8 +314,14 @@ def _require_future_at(
         )
 
 
-def _require_reachable_cron(expr: str) -> None:
-    """cron 必须能解析且能在公历日历上命中至少一天。"""
+def _require_reachable_cron(expr: str, current: Mapping[str, Any] | None) -> None:
+    """cron 必须能解析且能在公历日历上命中至少一天。
+
+    既有 cron 行保持原表达式不变时放行：这类行可能来自旧版本写入或外部导入，拒绝
+    会让它们无法改名或停用；「不可达」只针对本次保存新写入的表达式。
+    """
+    if current is not None and current.get("kind") == "cron" and current.get("expr") == expr:
+        return
     try:
         cron = parse_cron(expr)
     except CronSyntaxError as error:

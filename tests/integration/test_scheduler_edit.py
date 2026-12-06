@@ -189,6 +189,35 @@ def test_put_keeps_expired_at_when_untouched(env: Env) -> None:
     assert body_of(displaced)["error"]["code"] == "E_CONFIG"
 
 
+def test_put_allows_unchanged_unreachable_cron(env: Env) -> None:
+    """既有不可达 cron 行仍可改名或停用：拒绝只针对本次保存新写入的表达式。"""
+    app, connection, _clock, _scanner, _repository = env
+    created = call(
+        app,
+        "POST",
+        "/api/v1/schedules",
+        {
+            "name": "历史行",
+            "kind": "cron",
+            "expr": "0 4 * * *",
+            "job_template_id": TEMPLATE_ID,
+            "timezone": "UTC",
+        },
+    )
+    assert created.status == 201
+    schedule_id = str(body_of(created)["schedule"]["id"])
+    connection.execute("UPDATE schedules SET expr = '0 0 30 2 *' WHERE id = ?", (schedule_id,))
+    connection.commit()
+    disabled = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"enabled": False})
+    assert disabled.status == 200
+    assert body_of(disabled)["schedule"]["enabled"] is False
+    renamed = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"name": "改名"})
+    assert renamed.status == 200
+    rewritten = call(app, "PUT", f"/api/v1/schedules/{schedule_id}", {"expr": "0 0 31 4 *"})
+    assert rewritten.status == 400
+    assert body_of(rewritten)["error"]["code"] == "E_CONFIG"
+
+
 def test_create_at_replay_survives_passed_time(env: Env) -> None:
     """带幂等键的 at 新建重放不按当前时刻重判：首次保存已定案，重放返回原行。"""
     app, _connection, clock, _scanner, _repository = env
