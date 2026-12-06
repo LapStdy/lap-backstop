@@ -3,6 +3,9 @@
 ServeOptions 收拢 serve 全链路的注入点：时钟、日志、停机事件、循环旋钮与
 各外部动作的执行器；生产路径全用默认值，测试按需替换。停机注册只置停机
 事件，事件置位后 tick 循环在当前轮结束处退出（docs/07-行为-宿主与运维.md 停机与阶段边界）。
+
+build_serve_options 是 CLI 与测试子进程入口共用的装配函数：同一份装配代码，
+测试子进程只把互斥量名换成测试名，生产路径不动（docs/07-行为-宿主与运维.md 单实例一节）。
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from contracts import Clock, Logger
 from core.clock import SystemClock
 from core.hostops import instance, tailscale, tasks, timesync
 from core.hostops.doctor import RegistryGet, registry_get
-from core.logging import NullLogger
+from core.logging import DailyRotatingJsonLineLogger, NullLogger
 
 TICK_INTERVAL_SECONDS = 1.0
 
@@ -71,3 +74,20 @@ def install_stop_handlers() -> threading.Event:
         if number is not None:
             signal.signal(number, request_stop)
     return stop
+
+
+def build_serve_options(
+    data_root: Path,
+    *,
+    mutex_name: str = instance.MUTEX_NAME,
+    register_tasks: bool = True,
+    run_timesync: bool = True,
+) -> ServeOptions:
+    """按启动开关装配 serve 的注入项；CLI 用默认值，测试子进程入口只换互斥量名。"""
+    return ServeOptions(
+        log=DailyRotatingJsonLineLogger(data_root / "logs"),
+        stop=install_stop_handlers(),
+        register_tasks=register_tasks,
+        run_timesync=run_timesync,
+        mutex_name=mutex_name,
+    )

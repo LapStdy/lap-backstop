@@ -48,7 +48,12 @@ from core.hostops.serve_events import (
     _startup_clock_events,
 )
 from core.hostops.serve_loop import HeartbeatWriter, _active_run
-from core.hostops.serve_options import TICK_INTERVAL_SECONDS, ServeOptions, install_stop_handlers
+from core.hostops.serve_options import (
+    TICK_INTERVAL_SECONDS,
+    ServeOptions,
+    build_serve_options,
+    install_stop_handlers,
+)
 from core.jobs.run_service import JobRunService
 from core.notify.service import NotifyOptions, NotifyService
 from core.notify.sweep import sweep_pending_notifications
@@ -416,6 +421,7 @@ __all__ = [
     "ServeLoop",
     "ServeLoopParts",
     "ServeOptions",
+    "build_serve_options",
     "executable_version",
     "install_stop_handlers",
     "run_serve",
