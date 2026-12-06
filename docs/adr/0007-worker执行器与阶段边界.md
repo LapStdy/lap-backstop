@@ -1,3 +1,4 @@
+<!-- nature: spec -->
 # ADR 0007 · worker 执行器与阶段边界
 
 - 状态：accepted
