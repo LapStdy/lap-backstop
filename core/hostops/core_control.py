@@ -278,18 +278,29 @@ def running_core_pid(data_root: Path, *, inputs: UpgradeInputs) -> int | None:
     return pid if inputs.pid_alive(pid) else None
 
 
-def unready_core_pid(data_root: Path, target_version: str, *, inputs: UpgradeInputs) -> int | None:
-    """未就绪新版本的 pid：心跳版本是目标版本、心跳新鲜且 pid 存活；否则 None。
+@dataclass(frozen=True, slots=True)
+class UnreadyCore:
+    """未就绪新版本进程的身份：pid 与心跳自报的启动时刻。"""
 
-    心跳里的 version 由核心进程自带，据此把新版本进程与残留的旧版本心跳区分开；
-    不新鲜的心跳不作数。pid 复用窗口内可能误认，方向是宁可多杀一次无在跑作业
-    的残留进程，也不让未就绪版本占着端口。
+    pid: int
+    started_at: str
+
+
+def unready_core(
+    data_root: Path, target_version: str, *, inputs: UpgradeInputs
+) -> UnreadyCore | None:
+    """未就绪新版本进程的身份：心跳版本是目标版本、心跳新鲜且 pid 存活；否则 None。
+
+    心跳里的 version 与 started_at 由核心进程自带，据此把新版本进程与残留的旧版本
+    心跳区分开，并给强杀前的身份核对提供期望启动时刻；不新鲜的心跳不作数。
     """
     content = _fresh_heartbeat(data_root, inputs=inputs)
     if content is None or content["version"] != target_version:
         return None
     pid = content["pid"]
-    return pid if inputs.pid_alive(pid) else None
+    if not inputs.pid_alive(pid):
+        return None
+    return UnreadyCore(pid=pid, started_at=content["started_at"])
 
 
 def _fresh_heartbeat(data_root: Path, *, inputs: UpgradeInputs) -> HeartbeatContent | None:
@@ -322,6 +333,7 @@ __all__ = [
     "ApiEndpoint",
     "HttpCaller",
     "StartOutcome",
+    "UnreadyCore",
     "UpgradeInputs",
     "api_endpoint",
     "drain_core",
@@ -332,7 +344,7 @@ __all__ = [
     "running_core_pid",
     "start_core",
     "terminate_pid",
-    "unready_core_pid",
+    "unready_core",
     "wait_core_exit",
     "wait_ready",
 ]

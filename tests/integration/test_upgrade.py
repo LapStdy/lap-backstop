@@ -150,10 +150,14 @@ def _beat_heartbeat(deploy: Deployment, *, pid: int, version: str) -> None:
 
 @dataclass(frozen=True, slots=True)
 class _ExitPlan:
-    """wait 期间的进程编排：alive 是存活集，首轮 wait 后剔除 exit_pids。"""
+    """wait 期间的进程编排：alive 是存活集，首轮 wait 后剔除 exit_pids。
+
+    births 是各 pid 的内核创建时刻假件，供回滚强杀前核对身份。
+    """
 
     alive: set[int]
     exit_pids: set[int]
+    births: dict[int, datetime] = field(default_factory=dict)
 
 
 def _step_inputs(
@@ -166,7 +170,12 @@ def _step_inputs(
         plan.alive.difference_update(plan.exit_pids)
 
     return UpgradeInputs(
-        clock=clock, http=http, runner=runner, pid_alive=plan.alive.__contains__, wait=wait
+        clock=clock,
+        http=http,
+        runner=runner,
+        pid_alive=plan.alive.__contains__,
+        creation_time=lambda pid: plan.births.get(pid),
+        wait=wait,
     )
 
 
@@ -249,7 +258,9 @@ def test_upgrade_failed_health_rolls_back_database_junction_and_service(tmp_path
     alive = {100, 200}
     http = StubHttp(healthy=_healthy_at(deploy, "1.1.0"), probe=_new_version_writes(deploy))
     runner = StubRunner(alive=alive)
-    inputs = _step_inputs(clock, http, runner, _ExitPlan(alive=alive, exit_pids={100}))
+    inputs = _step_inputs(
+        clock, http, runner, _ExitPlan(alive=alive, exit_pids={100}, births={200: NOW})
+    )
 
     code = run_upgrade(deploy.data_root, deploy.version_dir("1.2.0"), inputs=inputs)
     again = run_rollback(deploy.data_root, inputs=inputs)
@@ -275,6 +286,32 @@ def test_upgrade_failed_health_rolls_back_database_junction_and_service(tmp_path
     assert failures[0]["ok"] is True
 
 
+def test_rollback_skips_kill_when_heartbeat_started_at_mismatches_creation(tmp_path: Path) -> None:
+    """心跳启动时刻与内核创建时刻对不上：pid 可能已被复用，不发 taskkill。"""
+    deploy = _deployment(tmp_path)
+    _make_version(deploy.version_dir("1.2.0"))
+    _beat_heartbeat(deploy, pid=100, version="1.1.0")
+    clock = VirtualClock(NOW)
+    alive = {100, 200}
+    http = StubHttp(healthy=_healthy_at(deploy, "1.1.0"), probe=_new_version_writes(deploy))
+    runner = StubRunner(alive=alive)
+    inputs = _step_inputs(
+        clock,
+        http,
+        runner,
+        _ExitPlan(alive=alive, exit_pids={100}, births={200: NOW + timedelta(hours=1)}),
+    )
+
+    code = run_upgrade(deploy.data_root, deploy.version_dir("1.2.0"), inputs=inputs)
+
+    assert code == EXIT_ERROR
+    assert ["taskkill", "/F", "/T", "/PID", "200"] not in runner.commands
+    failures = _global_events(deploy.database, "host.upgrade_failed")
+    assert len(failures) == 1
+    assert "跳过强杀" in failures[0]["detail"]
+    assert failures[0]["ok"] is False, "新版本进程未被清场，服务不算恢复到旧版本"
+
+
 def test_rollback_twice_on_same_marker_restores_database_only_once(tmp_path: Path) -> None:
     deploy = _deployment(tmp_path)
     _make_version(deploy.version_dir("1.2.0"))
@@ -283,7 +320,9 @@ def test_rollback_twice_on_same_marker_restores_database_only_once(tmp_path: Pat
     alive = {100, 200}
     http = StubHttp(healthy=_healthy_at(deploy, "1.1.0"), probe=_new_version_writes(deploy))
     runner = StubRunner(alive=alive)
-    inputs = _step_inputs(clock, http, runner, _ExitPlan(alive=alive, exit_pids={100}))
+    inputs = _step_inputs(
+        clock, http, runner, _ExitPlan(alive=alive, exit_pids={100}, births={200: NOW})
+    )
     run_upgrade(deploy.data_root, deploy.version_dir("1.2.0"), inputs=inputs)
     snapshot = next((deploy.data_root / "backups").glob("pre-upgrade-1.2.0-*.sqlite"))
     write_marker(

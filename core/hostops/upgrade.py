@@ -26,7 +26,7 @@ from core.hostops.core_control import (
     restart_and_check,
     running_core_pid,
     terminate_pid,
-    unready_core_pid,
+    unready_core,
 )
 from core.hostops.releases import (
     UpgradeLayout,
@@ -238,19 +238,22 @@ def _retire_unready_core(
     app: UpgradeLayout, marker: UpgradeMarker, *, inputs: UpgradeInputs, parts: list[str]
 ) -> None:
     """结束未就绪的新版本进程（若有），结果并进 parts。"""
-    pid = unready_core_pid(app.data_root, marker.target_version, inputs=inputs)
-    if pid is not None:
-        parts.append(terminate_pid(pid, inputs=inputs))
+    core = unready_core(app.data_root, marker.target_version, inputs=inputs)
+    if core is not None:
+        parts.append(terminate_pid(core.pid, inputs=inputs, expected_started_at=core.started_at))
 
 
 def _unready_detail(
     app: UpgradeLayout, marker: UpgradeMarker, *, inputs: UpgradeInputs
 ) -> str | None:
     """就绪判定后的补杀：新版本进程仍在服务时结束它并给出 detail，否则 None。"""
-    pid = unready_core_pid(app.data_root, marker.target_version, inputs=inputs)
-    if pid is None:
+    core = unready_core(app.data_root, marker.target_version, inputs=inputs)
+    if core is None:
         return None
-    return terminate_pid(pid, inputs=inputs) + "；服务未恢复到旧版本"
+    return (
+        terminate_pid(core.pid, inputs=inputs, expected_started_at=core.started_at)
+        + "；服务未恢复到旧版本"
+    )
 
 
 def _switch_back(app: UpgradeLayout, marker: UpgradeMarker) -> str:
