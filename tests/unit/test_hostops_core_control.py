@@ -1,15 +1,20 @@
-"""core_control.terminate_pid 的强杀前身份核对：注入命令与创建时刻，不起真实进程。
+"""core_control 的强杀前身份：注入命令与创建时刻，不起真实进程。
 
 升级回滚要结束未就绪的新版本进程，pid 被复用时整树强杀会误伤无关进程；这组用例
-验证给了期望启动时刻且对不上时不发 taskkill、对得上与未提供身份时照旧执行。
+验证 unready_core 回传 pid 与心跳启动时刻，以及 terminate_pid 按这份身份核对后
+决定发不发 taskkill。
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from core.hostops.core_control import UpgradeInputs, terminate_pid
+from core.clock import VirtualClock
+from core.hostops.core_control import UpgradeInputs, terminate_pid, unready_core
+from core.hostops.heartbeat import write_heartbeat
 
 CREATION = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
 PID = 200
@@ -30,6 +35,27 @@ class _RecordingRunner:
 def _inputs(runner: _RecordingRunner, creation: datetime | None) -> UpgradeInputs:
     """装配注入项：创建时刻直接给假值，不读真实进程表。"""
     return UpgradeInputs(runner=runner, creation_time=lambda _pid: creation)
+
+
+def _beat(data_root: Path, *, pid: int, version: str) -> None:
+    """写一份新鲜心跳：mtime 钉在注入时钟的当前时刻，陈旧度恒为零。"""
+    path = data_root / "run" / "core.heartbeat"
+    write_heartbeat(
+        path,
+        {
+            "pid": pid,
+            "started_at": CREATION.isoformat(),
+            "version": version,
+            "last_tick": CREATION.isoformat(),
+            "active_run": None,
+        },
+    )
+    os.utime(path, (CREATION.timestamp(), CREATION.timestamp()))
+
+
+def _core_inputs() -> UpgradeInputs:
+    """未就绪核心的注入项：时钟停在心跳时刻，pid 一律判活。"""
+    return UpgradeInputs(clock=VirtualClock(CREATION), pid_alive=lambda _pid: True)
 
 
 def test_terminate_pid_kills_when_expected_identity_matches() -> None:
@@ -75,3 +101,21 @@ def test_terminate_pid_without_expected_identity_keeps_killing() -> None:
     detail = terminate_pid(PID, inputs=_inputs(runner, CREATION))
     assert runner.commands == [TASKKILL]
     assert str(PID) in detail
+
+
+def test_unready_core_returns_pid_and_started_at(tmp_path: Path) -> None:
+    """心跳版本对得上时同时给出 pid 与启动时刻，强杀前据此核对身份。"""
+    _beat(tmp_path, pid=PID, version="1.2.0")
+
+    core = unready_core(tmp_path, "1.2.0", inputs=_core_inputs())
+
+    assert core is not None
+    assert core.pid == PID
+    assert core.started_at == CREATION.isoformat()
+
+
+def test_unready_core_ignores_other_version_heartbeat(tmp_path: Path) -> None:
+    """心跳自报的是别的版本：残留心跳不代表未就绪的新版本进程。"""
+    _beat(tmp_path, pid=PID, version="1.1.0")
+
+    assert unready_core(tmp_path, "1.2.0", inputs=_core_inputs()) is None
