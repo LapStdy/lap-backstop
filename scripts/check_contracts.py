@@ -2,24 +2,24 @@
 # -*- coding: utf-8 -*-
 """契约引用检查器：拦 docs 对契约的重复定义。
 
-真源分工：事件名与错误码的唯一真源是 docs/03 的「SSE 事件」「错误码」两节；
+真源分工：事件名与错误码的唯一真源是 docs/04 的「SSE 事件」「错误码」两节；
 能力签名、RunContext 与契约数据类型的唯一真源是 docs/05 与 contracts/ 代码。
-docs/02 与 docs/09 只引用；docs/03 是事件与错误码注册表的宿主，这两类豁免。
+docs/02 与 docs/09 只引用；docs/04 是事件与错误码注册表的宿主，这两类豁免。
 
 「重复定义」按形态判定，宁漏报不误报：
 - 能力签名：出现 `class X(Protocol)`、`class <契约类型名>` 或 `def <能力方法>(`。
-  02/03/09 不定义接口，正文里任何 Protocol 类都按复制处理；散文引用不带 class/def 前缀。
+  02/04/09 不定义接口，正文里任何 Protocol 类都按复制处理；散文引用不带 class/def 前缀。
 - 事件名/错误码：表格单元格或列表项与注册名完全相等，单元格里的顿号串拆开比对。
   句子中间点名单个名目是引用，放行。
 - 契约字段：表格首列或列表项冒号前，连续 3 行是契约类型的字段名；或表格首列
   直接是契约类型名（复制 05 类型表的形态）。单行撞名难免，连续三行才算枚举。
 
-两类不查：docs/03 的数据表列名与契约类型字段天然同名（run_id、status），03 的
-字段检查整体豁免；manifest 字段与枚举取值的字段名（id、name、version）无法与
+两类不查：docs/04 是事件清单、错误码表与字段表的真源宿主，清单类检查整体豁免、
+只查能力签名；manifest 字段与枚举取值的字段名（id、name、version）无法与
 常规表格区分，代码侧由 contracts/manifest.schema.json 与 manifest.py 守门。
 
 用法：
-    python scripts/check_contracts.py [文档 ...]    不传参数检查 docs/02、03、09
+    python scripts/check_contracts.py [文档 ...]    不传参数检查 docs/02、04、09
 
 退出码：
     0  无违规
@@ -45,7 +45,7 @@ except (AttributeError, OSError, ValueError):
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS_DIR = ROOT / "contracts"
-DEFAULT_DOCS = ("docs/02-架构.md", "docs/03-数据模型与接口.md", "docs/09-调度与作业语义.md")
+DEFAULT_DOCS = ("docs/02-架构.md", "docs/04-契约-接口.md", "docs/09-调度与作业语义.md")
 
 # 单行撞上字段名（detail、status）可能是巧合；连续三行只能是枚举。
 FIELD_STREAK = 3
@@ -204,14 +204,14 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "event",
         "事件清单被复制",
-        "事件注册表只在 docs/03 的「SSE 事件」维护；02/09 各留一份清单，事件增删时必有文档说错。",
-        "删掉表格或列表，改为「事件类型与载荷见 03 的事件注册表」；行为叙述里点名单个事件可保留。",
+        "事件注册表只在 docs/04 的「SSE 事件」维护；02/09 各留一份清单，事件增删时必有文档说错。",
+        "删掉表格或列表，改为「事件类型与载荷见 04 的事件注册表」；行为叙述里点名单个事件可保留。",
     ),
     Rule(
         "error",
         "错误码清单被复制",
-        "错误码表只在 docs/03 的「错误码」维护；别处复述清单，码一增删就漂移。",
-        "删掉表格或列表，改为「错误码见 03 的错误码表」；句子中间引用单个码可保留。",
+        "错误码表只在 docs/04 的「错误码」维护；别处复述清单，码一增删就漂移。",
+        "删掉表格或列表，改为「错误码见 04 的错误码表」；句子中间引用单个码可保留。",
     ),
     Rule(
         "field",
@@ -442,7 +442,7 @@ def render(hits: list[Hit], scanned: int, reg: Registry, max_per_rule: int) -> N
             print(f"  ……另有 {hidden} 处未展开")
     print()
     print(
-        "提示：事件与错误码清单只在 docs/03 维护；能力签名与契约类型字段只在 docs/05 与 "
+        "提示：事件与错误码清单只在 docs/04 维护；能力签名与契约类型字段只在 docs/05 与 "
         "contracts/ 维护。句子中间点名单个名目属于引用，可保留。"
     )
 
@@ -451,8 +451,8 @@ def render(hits: list[Hit], scanned: int, reg: Registry, max_per_rule: int) -> N
 
 
 def is_host_doc(path: Path) -> bool:
-    """docs/03 是事件与错误码注册表的宿主；按文件名前缀识别。"""
-    return path.stem.startswith("03-")
+    """docs/04 是事件与错误码注册表的宿主；按文件名前缀识别。"""
+    return path.stem.startswith("04-")
 
 
 def display_path(path: Path) -> str:
@@ -466,10 +466,10 @@ def display_path(path: Path) -> str:
 def main(argv: list[str]) -> int:
     """解析参数、加载注册表并检查文档；返回进程退出码。"""
     ap = argparse.ArgumentParser(
-        description="契约引用检查：docs/02、03、09 只引用契约，"
+        description="契约引用检查：docs/02 与 docs/09 只引用契约、docs/04 是注册表宿主，"
         "不重复定义事件名、错误码、字段与能力签名。"
     )
-    ap.add_argument("docs", nargs="*", help="要检查的文档；不传则检查仓库内 docs/02、03、09")
+    ap.add_argument("docs", nargs="*", help="要检查的文档；不传则检查仓库内 docs/02、04、09")
     ap.add_argument("--max", type=int, default=8, help="每条规则最多展开几处，默认 8")
     args = ap.parse_args(argv)
 
