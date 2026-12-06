@@ -91,7 +91,7 @@
 - 规范与技能的唯一源是 GitHub `LapStdy/lap-skills-rules`；本机技能装在 `~/.dsh/skills/`，从仓库安装，不手工改安装副本。
 - 安装或挪动技能后核对 `~/.dsh/skills`（启用）与 `~/.dsh/skills-disabled`（停用）；会话技能目录里缺的技能，先查是不是被停用了，不假设它不存在。
 - 写技能、安装技能或调整项目结构前，先读仓库 `rules/skills.md` 与 `rules/project-structure.md`。
-- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与十条轴，不用模板替换。
+- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与十一条轴，不用模板替换。
 
 ## 收尾自检（每次交付文件后、回复之前）
 

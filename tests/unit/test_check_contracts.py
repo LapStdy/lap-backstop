@@ -1,6 +1,6 @@
 """check_contracts 检查器用例：注册表解析、判形、豁免与入口行为。
 
-判据是各文档的真源声明：事件与错误码清单只在 docs/03 的「SSE 事件」「错误码」
+判据是各文档的真源声明：事件与错误码清单只在 docs/04 的「SSE 事件」「错误码」
 维护，能力签名与契约类型字段只在 docs/05 与 contracts/ 代码维护，docs/02 与
 docs/09 只引用。用例分三层：注册表与 contracts 代码逐集相等（解析器不脱离
 代码真源）；合成文档逐形态断言（枚举算违规、句子点名单个名目算引用）；
@@ -220,7 +220,7 @@ def test_main_on_violating_doc_reports_file_and_line(
 def test_main_on_host_named_doc_passes_registry_tables(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    doc = tmp_path / "03-示例.md"
+    doc = tmp_path / "04-示例.md"
     doc.write_text("| run.created | run_id |\n| E_CONFIG | x |\n", encoding="utf-8")
     assert cc.main([str(doc)]) == 0
     assert "契约检查：PASS" in capsys.readouterr().out

@@ -1,7 +1,7 @@
 """门禁命令的统一入口。
 
 默认按改动面选轴：只改文档时只跑文档对账，改到代码时用 import 闭包收窄 pytest。
-计划执行前先跑文档红线 ratchet，红线数上涨即失败。``--full`` 跑满十条轴，是交付
+计划执行前先跑文档红线 ratchet，红线数上涨即失败。``--full`` 跑满十一条轴，是交付
 与推送前的判据；分档模式只用于中途迭代。口径见 docs/13-工程-门禁与交付.md 的门禁一节。
 """
 
@@ -28,7 +28,7 @@ LINT_IMPORTS_FALLBACK = "from importlinter.cli import lint_imports_command; lint
 TIMEOUT_SECONDS = 600
 USAGE = """用法：python scripts/gate.py [--full] [--dry-run]
 
-不带参数按改动面选轴；--full 跑满十条轴（交付与推送前的判据）；--dry-run 只打印计划不执行。"""
+不带参数按改动面选轴；--full 跑满十一条轴（交付与推送前的判据）；--dry-run 只打印计划不执行。"""
 # pytest 轴要等真实宿主的超时、心跳与端口探测，耗时随宿主负载漂移（本机实测 654 秒），
 # 与照抄一份就结束的 lint 轴共用一个预算，会把贴线跑动压成假红。
 PYTEST_TIMEOUT_SECONDS = 900
@@ -99,6 +99,11 @@ def _axis_gen_docs_check() -> list[str]:
     return [sys.executable, "scripts/gen_docs.py", "--check"]
 
 
+def _axis_doc_links() -> list[str]:
+    """文档链接轴：相对链接目标必须存在，篇号式链接文本必须与目标篇首同号。"""
+    return [sys.executable, "scripts/check_doc_links.py"]
+
+
 def _axis_artifacts() -> list[str]:
     return [sys.executable, "scripts/check_artifacts.py", "."]
 
@@ -130,7 +135,7 @@ def pytest_command(tests: tuple[str, ...] = ()) -> list[str]:
 
 
 def commands() -> list[list[str]]:
-    """全量十条轴：与 docs/13-工程-门禁与交付.md 的命令清单一一对应，顺序即执行顺序。"""
+    """全量十一条轴：与 docs/13-工程-门禁与交付.md 的命令清单一一对应，顺序即执行顺序。"""
     return [
         _axis_ruff(),
         _axis_ruff_format(),
@@ -139,6 +144,7 @@ def commands() -> list[list[str]]:
         _lint_imports_command(),
         _axis_contracts(),
         _axis_gen_docs_check(),
+        _axis_doc_links(),
         _axis_structure(),
         _axis_project_structure(),
         _axis_artifacts(),
@@ -146,7 +152,7 @@ def commands() -> list[list[str]]:
 
 
 def axes(selection: object) -> Plan:
-    """按选择结果给出轴清单：docs 只跑文档对账，affected 与 full 跑满十条轴。"""
+    """按选择结果给出轴清单：docs 只跑文档对账，affected 与 full 跑满十一条轴。"""
     mode = str(getattr(selection, "mode", FULL_MODE))
     reason = str(getattr(selection, "reason", ""))
     tests = tuple(getattr(selection, "tests", ()))
@@ -155,6 +161,7 @@ def axes(selection: object) -> Plan:
             pytest_command(tests),
             _axis_contracts(),
             _axis_gen_docs_check(),
+            _axis_doc_links(),
             _axis_project_structure(),
             _axis_artifacts(),
         ]
@@ -167,6 +174,7 @@ def axes(selection: object) -> Plan:
         _lint_imports_command(),
         _axis_contracts(),
         _axis_gen_docs_check(),
+        _axis_doc_links(),
         _axis_structure(),
         _axis_project_structure(),
         _axis_artifacts(),
