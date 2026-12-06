@@ -1,3 +1,4 @@
+<!-- nature: spec -->
 # ADR 0010 · worker 子进程与能力调用 RPC
 
 - 状态：accepted
