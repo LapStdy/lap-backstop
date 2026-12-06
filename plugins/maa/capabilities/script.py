@@ -165,7 +165,7 @@ class MaaScript:
             and self._wait_exit(host, pid, _GRACEFUL_STOP_SECONDS, ctx)
         ):
             return StopResult(ok=True, detail=f"MAA 已自行退出（PID {pid}）")
-        host.terminate(pid)
+        host.terminate(pid, expected_started_at=_meta_launched_at(handle))
         if not self._wait_exit(host, pid, _FORCED_STOP_SECONDS, ctx):
             return StopResult(
                 ok=False,
@@ -297,6 +297,12 @@ def _meta_pid(handle: ScriptHandle) -> int | None:
     """句柄顶层没有 pid 时回落到 meta.pid；非法值按没有进程处理。"""
     value = handle.meta.get("pid")
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _meta_launched_at(handle: ScriptHandle) -> str | None:
+    """句柄 meta 记录的启动时刻，供进程端口核对强杀目标身份；缺了按没有身份返回。"""
+    value = handle.meta.get("launched_at")
+    return value if isinstance(value, str) else None
 
 
 def _offset(value: object) -> int:

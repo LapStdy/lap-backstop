@@ -83,6 +83,26 @@ def test_pid_liveness_and_reuse_detection() -> None:
     assert instance.process_matches_lock(degraded, boot_id="boot-a")
 
 
+def test_process_creation_matches_uses_injected_creation_time() -> None:
+    """期望时刻在秒级容差内才算同一进程；创建时刻缺席、不可解析或超差都不匹配。"""
+    creation = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+
+    def creation_time(_pid: int) -> datetime | None:
+        return creation
+
+    def missing(_pid: int) -> datetime | None:
+        return None
+
+    assert instance.process_creation_matches(
+        42, (creation + timedelta(seconds=4)).isoformat(), creation_time=creation_time
+    )
+    assert not instance.process_creation_matches(
+        42, (creation + timedelta(seconds=6)).isoformat(), creation_time=creation_time
+    )
+    assert not instance.process_creation_matches(42, "not-a-time", creation_time=creation_time)
+    assert not instance.process_creation_matches(42, creation.isoformat(), creation_time=missing)
+
+
 def test_named_mutex_blocks_second_owner() -> None:
     name = f"Global\\lap-backstop-test-{os.getpid()}"
     handle = instance.acquire_named_mutex(name)

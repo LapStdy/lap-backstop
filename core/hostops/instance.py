@@ -10,6 +10,7 @@ import ctypes
 import json
 import sqlite3
 import winreg
+from collections.abc import Callable
 from ctypes import wintypes
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -166,6 +167,42 @@ def process_creation_time(pid: int) -> datetime | None:
         _kernel32.CloseHandle(handle)
 
 
+def process_creation_matches(
+    pid: int,
+    expected_started_at: str,
+    *,
+    creation_time: Callable[[int], datetime | None] = process_creation_time,
+) -> bool:
+    """按期望启动时刻核对 pid 现在的内核创建时刻，确认动手的目标仍是同一进程。
+
+    创建时刻取不到、期望时刻不可解析或超出容差都返回 False：无法确认身份时按
+    「不是同一进程」处置。强杀连坐整棵进程树，误杀无关进程不可撤销。
+    """
+    return _started_at_matches(creation_time(pid), expected_started_at)
+
+
+def _started_at_matches(
+    creation: datetime | None,
+    expected_started_at: str,
+    *,
+    unprovable: bool = False,
+) -> bool:
+    """创建时刻与期望 ISO 时刻是否落在容差窗内；任一侧不可用都归为「无法证明」。
+
+    ``unprovable`` 决定无法证明时怎么判：锁核对只信 pid 存活按匹配处理，强杀前
+    必须确认身份按不匹配处理。
+    """
+    if creation is None:
+        return unprovable
+    try:
+        started = datetime.fromisoformat(expected_started_at)
+    except ValueError:
+        return unprovable
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    return abs(creation - started) <= _CREATION_TOLERANCE
+
+
 def process_matches_lock(lock: LockContent, *, boot_id: str) -> bool:
     """锁文件描述的进程现在是否仍活着且未被 pid 复用顶替。
 
@@ -178,15 +215,7 @@ def process_matches_lock(lock: LockContent, *, boot_id: str) -> bool:
     if lock["boot_id"] and boot_id and lock["boot_id"] != boot_id:
         return False
     creation = process_creation_time(lock["pid"])
-    if creation is None:
-        return True
-    try:
-        started = datetime.fromisoformat(lock["started_at"])
-    except ValueError:
-        return True
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=UTC)
-    return abs(creation - started) <= _CREATION_TOLERANCE
+    return _started_at_matches(creation, lock["started_at"], unprovable=True)
 
 
 def report_second_instance(database: Path, *, at: datetime) -> None:
@@ -216,6 +245,7 @@ __all__ = [
     "LockContent",
     "acquire_named_mutex",
     "is_pid_alive",
+    "process_creation_matches",
     "process_creation_time",
     "process_matches_lock",
     "read_boot_id",

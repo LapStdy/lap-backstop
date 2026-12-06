@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from contracts import Clock
@@ -29,6 +30,7 @@ from core.hostops.heartbeat import (
     heartbeat_age_seconds,
     read_heartbeat,
 )
+from core.hostops.instance import process_creation_matches, process_creation_time
 from core.hostops.releases import UpgradeLayout
 from core.hostops.upgrade_state import UpgradeError
 from core.hostops.watchdog import is_pid_alive
@@ -87,6 +89,8 @@ class UpgradeInputs:
     http: HttpCaller = http_json
     runner: tasks.Runner = subprocess.run
     pid_alive: Callable[[int], bool] = is_pid_alive
+    # 强杀前核对身份用的进程创建时刻来源；单元测试注入假件，不起真实进程。
+    creation_time: Callable[[int], datetime | None] = process_creation_time
     # 轮询间隔的等待动作；生产睡真实时间，测试推进虚拟时钟（单调值随之前进）。
     wait: Callable[[float], None] = time.sleep
 
@@ -209,8 +213,18 @@ def drain_core(core_pid: int, *, inputs: UpgradeInputs, endpoint: ApiEndpoint) -
         )
 
 
-def terminate_pid(pid: int, *, inputs: UpgradeInputs) -> str:
-    """结束未就绪的新版本进程；结果是人话 detail，失败不抛（回滚继续）。"""
+def terminate_pid(
+    pid: int, *, inputs: UpgradeInputs, expected_started_at: str | None = None
+) -> str:
+    """结束未就绪的新版本进程；结果是人话 detail，失败不抛（回滚继续）。
+
+    给了期望启动时刻时先核对身份：创建时刻对不上或不可查就不动手——pid 被复用后
+    整树强杀会误杀无关进程，回滚宁可留下残留进程也不误杀。
+    """
+    if expected_started_at is not None and not process_creation_matches(
+        pid, expected_started_at, creation_time=inputs.creation_time
+    ):
+        return f"跳过强杀（pid {pid}）：创建时刻与期望启动时刻不符或不可查，目标可能已被复用"
     try:
         completed = inputs.runner(
             ["taskkill", "/F", "/T", "/PID", str(pid)],
