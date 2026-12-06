@@ -19,10 +19,12 @@ from tests.integration.serve_shell_support import (
     global_event_payloads,
     global_event_rows,
     global_events,
+    isolate_serve_port,
 )
 
 
 def test_run_serve_reports_watchdog_gave_up_marker(tmp_path: Path) -> None:
+    isolate_serve_port(tmp_path)
     state_path = tmp_path / "run" / watchdog.STATE_FILENAME
     # 旧版状态文件：只有布尔标记，claim 走兜底载荷
     watchdog.write_state(
@@ -61,6 +63,7 @@ def test_run_serve_reports_watchdog_gave_up_marker(tmp_path: Path) -> None:
 
 def test_run_serve_reports_stored_watchdog_report_with_evidence(tmp_path: Path) -> None:
     """新格式报告经核心启动补报：事件五个键齐全，证据字段原样透传。"""
+    isolate_serve_port(tmp_path)
     state_path = tmp_path / "run" / watchdog.STATE_FILENAME
     watchdog.write_state(
         state_path,
@@ -108,6 +111,7 @@ def test_run_serve_reports_stored_watchdog_report_with_evidence(tmp_path: Path) 
 
 def test_run_serve_falls_back_when_stored_report_lacks_log_tail(tmp_path: Path) -> None:
     """报告缺 log_tail → 不可解析，走兜底载荷（失败次数从 failures 推）。"""
+    isolate_serve_port(tmp_path)
     state_path = tmp_path / "run" / watchdog.STATE_FILENAME
     watchdog.write_state(
         state_path,
@@ -140,6 +144,7 @@ def test_run_serve_falls_back_when_stored_report_lacks_log_tail(tmp_path: Path) 
 
 def test_run_serve_skips_gave_up_event_when_state_corrupt(tmp_path: Path) -> None:
     """状态文件损坏时无法证明停过手，不产生停手事件，核心照常启动。"""
+    isolate_serve_port(tmp_path)
     state_path = tmp_path / "run" / watchdog.STATE_FILENAME
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text("not json", encoding="utf-8")

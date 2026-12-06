@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from core.clock import VirtualClock
-from core.hostops import instance, serve, tasks, timesync
+from core.hostops import instance, serve, serve_api, tasks, timesync
 from core.hostops.heartbeat import HEARTBEAT_FILENAME, read_heartbeat
 from core.hostops.serve import (
     AUTOLOGON_CHECKED_EVENT,
@@ -35,6 +35,7 @@ from tests.integration.serve_shell_support import (
     global_event_payloads,
     global_event_rows,
     global_events,
+    isolate_serve_port,
     missing_timesync_runner,
     skewed_timesync_runner,
     spawn_serve,
@@ -45,6 +46,7 @@ from tests.integration.serve_shell_support import (
 
 
 def test_run_serve_bounded_ticks_write_heartbeat_and_cleanup(tmp_path: Path) -> None:
+    isolate_serve_port(tmp_path)
     task_runner, task_calls = fake_task_runner()
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
@@ -108,6 +110,7 @@ def _swept_pending_events(database: Path) -> list[dict[str, Any]]:
 
 def test_run_serve_sweeps_pending_notifications_from_previous_process(tmp_path: Path) -> None:
     """上次进程遗留的 pending 通知在启动序里清扫：行落 failed，事件逐条可追。"""
+    isolate_serve_port(tmp_path)
     database = tmp_path / "backstop.sqlite"
     _seed_pending_notifications(database)
     options = ServeOptions(
@@ -147,6 +150,7 @@ def test_run_serve_sweeps_pending_notifications_from_previous_process(tmp_path: 
 @pytest.mark.parametrize("mode", ["nonzero_exit", "timeout"])
 def test_run_serve_records_failed_registration_and_still_serves(tmp_path: Path, mode: str) -> None:
     """注册命令失败（非零退出、超时）不算启动失败：失败口径照落事件，核心照常进循环。"""
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
@@ -170,6 +174,7 @@ def test_run_serve_records_failed_registration_and_still_serves(tmp_path: Path, 
 
 def test_run_serve_records_missing_timesync_and_still_serves(tmp_path: Path) -> None:
     """校时命令不存在不算启动失败：失败口径照落事件，核心照常进循环。"""
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
@@ -192,6 +197,7 @@ def test_run_serve_records_missing_timesync_and_still_serves(tmp_path: Path) -> 
 
 def test_run_serve_records_failed_timesync_command_and_still_serves(tmp_path: Path) -> None:
     """校时命令非零退出同样不算启动失败：失败口径照落事件，核心照常进循环。"""
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
@@ -214,6 +220,7 @@ def test_run_serve_records_failed_timesync_command_and_still_serves(tmp_path: Pa
 
 def test_run_serve_pauses_catch_up_on_measured_skew(tmp_path: Path) -> None:
     """启动测得偏移 31 秒：host.clock_skew 落库，补跑暂停标记置位。"""
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
@@ -272,6 +279,7 @@ def test_subprocess_hard_kill_leaves_lock_and_next_start_overwrites(tmp_path: Pa
 
 
 def test_autologon_failed_check_marks_event_payload(tmp_path: Path) -> None:
+    isolate_serve_port(tmp_path)
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
         clock=VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC)),
@@ -295,7 +303,12 @@ def test_autologon_failed_check_marks_event_payload(tmp_path: Path) -> None:
     assert "AutoAdminLogon=0" in autologon["detail"]
 
 
-def test_serve_snapshots_database_before_pending_migration(tmp_path: Path) -> None:
+def test_serve_snapshots_database_before_pending_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 本条要验证 0 版库的迁移前快照：预置 api.port 得先建库迁移，待迁移库会提前升到最新，
+    # 因此改用内核缺省端口 0 做隔离，本机常驻核心占着 8787 时测试实例也不抢端口。
+    monkeypatch.setattr(serve_api, "DEFAULT_PORT", 0)
     clock = VirtualClock(datetime(2026, 10, 25, 8, 0, tzinfo=UTC))
     options = ServeOptions(
         mutex_name=unique_mutex_name("serve-shell"),
