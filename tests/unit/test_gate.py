@@ -140,6 +140,25 @@ def test_affected_mode_plan_passes_selected_tests_to_pytest() -> None:
     assert "pytest 未选中的用例" in plan.skipped
 
 
+def _pytest_axis(tests: tuple[str, ...] = ()) -> tuple[str, ...]:
+    return (sys.executable, "-m", "pytest", "-q", *tests)
+
+
+def test_plans_share_one_axis_definition() -> None:
+    """三档共用同一份轴清单：某个轴只出现在一档里，说明清单又被抄成了两处。
+
+    分档与全量各自枚举时，漏改一侧不会报错，只会让某个检查在某一档里静默消失。
+    """
+    full = [tuple(command) for command in gate.commands()]
+    docs = [tuple(command) for command in gate.axes(_selection("docs")).commands]
+    selected = ("tests/unit/test_gate.py",)
+    affected = [tuple(command) for command in gate.axes(_selection("affected", selected)).commands]
+    assert set(docs) <= set(full)
+    assert [c for c in affected if c != _pytest_axis(selected)] == [
+        c for c in full if c != _pytest_axis()
+    ]
+
+
 def test_build_plan_honours_full_flag() -> None:
     assert gate.build_plan(["--full"]).mode == "full"
 
