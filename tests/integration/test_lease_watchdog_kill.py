@@ -149,6 +149,31 @@ def _create_queued_run(connection: sqlite3.Connection, clock: VirtualClock) -> s
     return record.id
 
 
+def _tick_until_reclaim(
+    supervisor: Supervisor,
+    clock: VirtualClock,
+    runs: JobRunService,
+    run_id: str,
+) -> None:
+    """逐分钟 tick 到租约被判失联回收；2×TTL 是回收必须发生的上限预算。
+
+    recovering 只是回收当轮的瞬态：retry_at 只比回收晚一个 recover_delay，
+    继续 tick 会让重试派发的执行线程把运行推过 executing 直到 succeeded，
+    最后读到哪个状态取决于 tick 线程与执行线程的真实时间赛跑（整包并发下
+    执行线程先跑完）。在回收当轮停下，断言只读虚拟时间决定的状态。
+    """
+    budget = int(2 * TTL_SECONDS / 60)
+    for _ in range(budget):
+        clock.advance(timedelta(seconds=60))
+        supervisor.tick()
+        if runs.get(run_id).state is RunState.RECOVERING:
+            return
+    state = runs.get(run_id).state
+    assert state is RunState.RECOVERING, (
+        f"{budget} 轮 tick 内没有进入 recovering，实到 {state.value}"
+    )
+
+
 def _assert_reclaimed(
     connection: sqlite3.Connection,
     clock: VirtualClock,
@@ -173,7 +198,7 @@ def _assert_reclaimed(
 
 
 def test_forced_kill_of_isolated_executor_group_ends_in_reclaim(tmp_path: Path) -> None:
-    """推进者被强杀：时钟推进 2×TTL 后租约释放、运行进 recovering、有过期事件。"""
+    """推进者被强杀：租约到期被判失联，运行在 2×TTL 预算内进 recovering 并有过期事件。"""
     # 虚拟时钟锚在真实当前时刻：子进程按真实墙钟占租，到期回收才能对得上。
     t0 = datetime.now(UTC).replace(microsecond=0)
     connection, db_path = _seed_database(tmp_path, t0)
@@ -194,10 +219,8 @@ def test_forced_kill_of_isolated_executor_group_ends_in_reclaim(tmp_path: Path) 
             data_root=tmp_path,
             disk_free=lambda: 100 * 1024**3,
         )
-        # 推进者已死而 tick 照跑：逐分钟 tick 走过 2×TTL，续租判据决定租约去留。
-        for _ in range(20):
-            clock.advance(timedelta(seconds=60))
-            supervisor.tick()
+        # 推进者已死而 tick 照跑：续租判据判失联，回收必须在 2×TTL 预算内发生。
+        _tick_until_reclaim(supervisor, clock, runs, run_id)
 
         _assert_reclaimed(connection, clock, runs, run_id)
     finally:
