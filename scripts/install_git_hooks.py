@@ -17,7 +17,7 @@ USAGE = """用法：python scripts/install_git_hooks.py
 
 把 pre-commit 钩子装进 git 公共 hooks 目录；已有内容不同的旧钩子先备份为 .bak。"""
 HOOK_TEMPLATE = """#!/bin/sh
-# lap-backstop 提交前门禁：九条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
+# lap-backstop 提交前门禁：十一条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
 cd "$(git rev-parse --show-toplevel)" || exit 1
 python scripts/gate.py || {
     echo "提交被拒：python scripts/gate.py 未全绿，先整改再提交。" >&2
