@@ -15,8 +15,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from contracts import Clock, ContractError, ErrorCode, Logger
+from contracts import Advisor, Clock, ContractError, ErrorCode, Logger
 from core.api import store
+from core.api.advisor_api import post_advisor_suggest
 from core.api.ctx import Handler, RequestCtx
 from core.api.environments_api import post_environment_prepare, post_environment_reset
 from core.api.events_api import StreamOptions, stream_frames, stream_run_frames
@@ -82,15 +83,16 @@ class Route:
 
 @dataclass(frozen=True, slots=True)
 class ApiDeps:
-    """请求处理依赖的内核动作注入：任务执行、环境动作、叫停与排水。
+    """请求处理依赖的注入件：任务执行、环境动作、叫停、排水与 Advisor 能力。
 
-    缺省即生产口径：任务用 ``subprocess.run``，三个动作端点按未接入应答。
+    缺省即生产口径：任务用 ``subprocess.run``，动作与建议端点按未接入应答。
     """
 
     task_runner: Runner = subprocess.run
     environment_actions: EnvironmentActions | None = None
     run_stopper: RunStopper | None = None
     drain_requester: DrainRequester | None = None
+    advisor: Advisor | None = None
 
 
 ROUTES: tuple[Route, ...] = (
@@ -100,6 +102,7 @@ ROUTES: tuple[Route, ...] = (
     Route("PUT", ("settings",), put_settings),
     Route("GET", ("notifications",), list_notifications),
     Route("POST", ("notifications", "test"), post_notification_test),
+    Route("POST", ("advisor", "suggest"), post_advisor_suggest),
     Route("POST", ("host", "tasks", "register"), post_tasks_register),
     Route("POST", ("host", "drain"), post_host_drain),
     Route("GET", ("export",), get_export),
@@ -133,15 +136,20 @@ ROUTES: tuple[Route, ...] = (
 
 
 def _bind_routes(
-    run_stopper: RunStopper | None, drain_requester: DrainRequester | None
+    run_stopper: RunStopper | None,
+    drain_requester: DrainRequester | None,
+    advisor: Advisor | None,
 ) -> tuple[Route, ...]:
-    """把叫停与排水端点绑到注入的内核动作；其余路由复用模块级表。"""
+    """把叫停、排水与 AI 建议端点绑到注入的内核能力；其余路由复用模块级表。"""
 
     def stop(ctx: RequestCtx) -> ApiResponse:
         return stop_run(ctx, stopper=run_stopper)
 
     def drain(ctx: RequestCtx) -> ApiResponse:
         return post_host_drain(ctx, drain_requester=drain_requester)
+
+    def suggest(ctx: RequestCtx) -> ApiResponse:
+        return post_advisor_suggest(ctx, advisor=advisor)
 
     routes: list[Route] = []
     for route in ROUTES:
@@ -150,6 +158,8 @@ def _bind_routes(
             handler = stop
         elif handler is post_host_drain:
             handler = drain
+        elif handler is post_advisor_suggest:
+            handler = suggest
         routes.append(Route(route.method, route.segments, handler))
     return tuple(routes)
 
@@ -171,7 +181,7 @@ class ApiApp:
         self._log: Logger = NullLogger() if log is None else log
         self._task_runner: Runner = actions.task_runner
         self._environment_actions = actions.environment_actions
-        self._routes = _bind_routes(actions.run_stopper, actions.drain_requester)
+        self._routes = _bind_routes(actions.run_stopper, actions.drain_requester, actions.advisor)
         self._capabilities = tuple(
             sorted({route.segments[0] for route in ROUTES} | {EVENTS_CAPABILITY})
         )
