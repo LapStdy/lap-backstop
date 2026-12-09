@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,15 +36,6 @@ PYTEST_TIMEOUT_SECONDS = 900
 DOCS_MODE = "docs"
 AFFECTED_MODE = "affected"
 FULL_MODE = "full"
-# docs 模式跳过的静态轴：它们只分析 .py，没有 .py 改动时重跑一遍结论必然不变。
-_SKIPPED_WITHOUT_PY = (
-    "ruff check",
-    "ruff format --check",
-    "mypy",
-    "lint-imports",
-    "结构上限",
-    "pytest 其余用例",
-)
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -134,21 +126,54 @@ def pytest_command(tests: tuple[str, ...] = ()) -> list[str]:
     return [sys.executable, "-m", "pytest", "-q", *tests]
 
 
+@dataclass(frozen=True, slots=True)
+class Axis:
+    """一条门禁轴：``name`` 标身份并进 docs 档的跳过提示，``build`` 给出默认命令。
+
+    ``in_docs`` 决定是否并入 docs 档；``takes_tests`` 的轴在分档时要换成选中的用例路径，
+    命令只能由分档处按选择结果生成。
+    """
+
+    name: str
+    build: Callable[[], list[str]]
+    in_docs: bool = False
+    takes_tests: bool = False
+
+
+# 轴清单的唯一真源：commands() 与 axes() 都从这里派生，顺序即执行顺序，加轴只改这一处。
+# in_docs 为 True 的轴只看文件或产物，没有 .py 改动时结论必然不变，故并入 docs 档。
+AXES: tuple[Axis, ...] = (
+    Axis("ruff check", _axis_ruff),
+    Axis("ruff format --check", _axis_ruff_format),
+    Axis("mypy", _axis_mypy),
+    Axis("pytest", pytest_command, in_docs=True, takes_tests=True),
+    Axis("lint-imports", _lint_imports_command),
+    Axis("契约检查", _axis_contracts, in_docs=True),
+    Axis("生成物一致性", _axis_gen_docs_check, in_docs=True),
+    Axis("文档链接", _axis_doc_links, in_docs=True),
+    Axis("结构上限", _axis_structure),
+    Axis("项目结构", _axis_project_structure, in_docs=True),
+    Axis("交付物", _axis_artifacts, in_docs=True),
+)
+
+# docs 档跳过的静态轴：它们只分析 .py，没有 .py 改动时重跑一遍结论必然不变。
+# 标签从轴清单派生，避免加轴时提示语与真实跳过项各错一边。
+_SKIPPED_WITHOUT_PY: tuple[str, ...] = (
+    *(axis.name for axis in AXES if not axis.in_docs),
+    "pytest 其余用例",
+)
+
+
+def _axis_command(spec: Axis, tests: tuple[str, ...] = ()) -> list[str]:
+    """生成一条轴的命令：``takes_tests`` 的轴带上传入的用例路径。"""
+    if spec.takes_tests:
+        return pytest_command(tests)
+    return spec.build()
+
+
 def commands() -> list[list[str]]:
     """全量十一条轴：与 docs/13-工程-门禁与交付.md 的命令清单一一对应，顺序即执行顺序。"""
-    return [
-        _axis_ruff(),
-        _axis_ruff_format(),
-        _axis_mypy(),
-        pytest_command(),
-        _lint_imports_command(),
-        _axis_contracts(),
-        _axis_gen_docs_check(),
-        _axis_doc_links(),
-        _axis_structure(),
-        _axis_project_structure(),
-        _axis_artifacts(),
-    ]
+    return [_axis_command(spec) for spec in AXES]
 
 
 def axes(selection: object) -> Plan:
@@ -156,31 +181,16 @@ def axes(selection: object) -> Plan:
     mode = str(getattr(selection, "mode", FULL_MODE))
     reason = str(getattr(selection, "reason", ""))
     tests = tuple(getattr(selection, "tests", ()))
+    plan = tuple(
+        tuple(_axis_command(spec, tests)) for spec in AXES if mode != DOCS_MODE or spec.in_docs
+    )
     if mode == DOCS_MODE:
-        plan = [
-            pytest_command(tests),
-            _axis_contracts(),
-            _axis_gen_docs_check(),
-            _axis_doc_links(),
-            _axis_project_structure(),
-            _axis_artifacts(),
-        ]
-        return Plan(tuple(tuple(command) for command in plan), mode, reason, _SKIPPED_WITHOUT_PY)
-    plan = [
-        _axis_ruff(),
-        _axis_ruff_format(),
-        _axis_mypy(),
-        pytest_command(tests),
-        _lint_imports_command(),
-        _axis_contracts(),
-        _axis_gen_docs_check(),
-        _axis_doc_links(),
-        _axis_structure(),
-        _axis_project_structure(),
-        _axis_artifacts(),
-    ]
-    skipped = ("pytest 未选中的用例",) if mode == AFFECTED_MODE else ()
-    return Plan(tuple(tuple(command) for command in plan), mode, reason, skipped)
+        skipped: tuple[str, ...] = _SKIPPED_WITHOUT_PY
+    elif mode == AFFECTED_MODE:
+        skipped = ("pytest 未选中的用例",)
+    else:
+        skipped = ()
+    return Plan(plan, mode, reason, skipped)
 
 
 def build_plan(argv: list[str]) -> Plan:
