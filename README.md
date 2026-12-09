@@ -11,7 +11,7 @@
 | 目标 | 把一台 Windows 电脑上的自动化脚本托管起来：按时触发，环境就绪才执行，过程可观测，结果有证据，失败能恢复，救不回来立即通知。 |
 | 定位 | 通用调度与监督平台。内核不依赖具体脚本与游戏；MAA、MAAEnd 是首批插件。 |
 | 用户与场景 | 现阶段个人自用：单人、一台常开的 Windows 电脑，托管《明日方舟》日常（MAA）与《终末地》日常（MAAEnd）；运行时段通常在睡觉或外出。 |
-| 形态 | 本机常驻核心 + HTTP API/SSE；客户端按电脑端 WebView2 + 托盘、手机浏览器、Android 安装壳加载同一页面设计。 |
+| 形态 | 本机常驻核心 + HTTP API/SSE；客户端为电脑端 WebView2 + 托盘与网页浏览器同源的一份 Web 页面，原生安卓 App 独立实现、全端对等。 |
 | 首个里程碑 | MAA 插件完成「预热 → 就绪 → 执行 → 验证 → 通知」闭环，在慢机器上连续 7 天无人值守。 |
 | 验收 | 需求编号、非功能指标、安全边界与整体验收判据见 [docs/01](docs/01-需求与边界.md)。 |
 
@@ -31,7 +31,7 @@
 ## 现在不能做什么
 
 - **Web 界面**：仓库没有页面源码与构建产物，内核不提供静态页面托管；电脑端窗口与手机浏览器都没有可加载的页面。
-- **Android App**：没有安装壳工程。
+- **Android App**：没有原生安卓工程；形态与验收见 [docs/frontend/00](docs/frontend/00-图形界面.md)。
 - **多机执行**：内核只有单机一个执行位置；Runner 插件在 [02 篇](docs/02-架构.md)列为扩展点。
 - **MAAEnd 插件**：只有契约草案（[docs/plugins/maaend.md](docs/plugins/maaend.md)），没有插件包与实现。
 - **Advisor 的 HTTP 入口**：Advisor 经插件能力调用；接口清单（[_generated/endpoints.md](docs/_generated/endpoints.md)）里没有 advisor 端点。
@@ -57,6 +57,7 @@
 | 目录 | 内容 |
 |---|---|
 | [docs/arknights/](docs/arknights/) | 方舟领域：环境与就绪、识别与动作、MAA 操作、主界面判定、登录流程 |
+| [docs/frontend/](docs/frontend/) | 前端：图形界面、信息架构、设计令牌（DTCG）、可点原型 |
 | [docs/plugins/](docs/plugins/) | MAA 与 MAAEnd 插件设计 |
 | [docs/adr/](docs/adr/) | 架构决策记录（ADR） |
 | [docs/research/](docs/research/) | 外部调研结论索引 |
