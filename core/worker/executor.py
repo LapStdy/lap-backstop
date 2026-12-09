@@ -47,7 +47,7 @@ from storage.repositories.resources import ResourceRepository
 if TYPE_CHECKING:
     # 只用于注解：executor 在模块层被 notify.selftest 导入，若在模块层导入
     # advisor.config / advisor.gateway 会经 notify.egress → notify.__init__ 绕回
-    # executor，形成循环导入；运行期改为函数内延迟导入。
+    # executor，形成循环导入；运行期在函数内延迟导入。
     from core.advisor.config import AdvisorConfig
     from core.advisor.gateway import AdvisorServiceLike
 
