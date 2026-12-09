@@ -1,4 +1,4 @@
-# 云端静态轴：与本地门禁同源，跑十条轴里不依赖 Windows 运行时的那九条（pytest 只在本机跑：
+# 云端静态轴：与本地门禁同源，跑十一条轴里不依赖 Windows 运行时的那十条（pytest 只在本机跑：
 # 这套测试要真实子进程、命名互斥量与 schtasks，云端跑只会抖）。
 # 首周只告警不阻断：仓库没有分支保护，红叉不会拦住推送；稳定后把 main 的必需检查指到这里。
 name: checks
@@ -36,6 +36,7 @@ jobs:
         run: |
           python scripts/check_doc_redlines.py
           python scripts/gen_docs.py --check
+          python scripts/check_doc_links.py
           python scripts/check_structure.py . --allow structure-allow.txt
           python scripts/check_project_structure.py .
           python scripts/check_artifacts.py .
