@@ -1,0 +1,52 @@
+/* Hallmark · theme: brand · redesign: full · tokens · v2.0.0 */
+:root {
+  /* scale (Hallmark shared) */
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* brand · C 混合（青柠为体、等高线+白膜+切角为点缀）— 浅色主题默认 */
+  --color-paper: #F5F6F8; --color-paper-2: #FFFFFF; --color-paper-3: #ECEEF1;
+  --color-ink: #1A1A1A; --color-ink-2: #5C5E57; --color-muted: #6A6C64;
+  --color-rule: color-mix(in oklab, var(--color-ink) 10%, transparent);
+  --color-accent: #FFEA00; --color-accent-ink: #1A1A1A; --color-focus: #1A1A1A;
+  /* 状态语义（品牌=可用，故成功复用 accent；运行=金；失败=橙红；未探测=灰） */
+  --color-success: var(--color-accent); --color-run: #F08C00; --color-run-ink: #2A1600;
+  --color-error: #A62E08; --color-on-solid: #FFFFFF; --color-idle: #6E7069; --color-idle-ink: #F5F6F8;
+  --color-link: #0A8CC2;
+  /* 对照器强调色样本（仅这两处演示色，提为 token 以免字面量散落到选择器） */
+  --sw-amber: #FFEA00; --sw-lime: #C6E84F;
+  /* 深色头部/浮层 */
+  --color-head: #2B2D31; --color-head-ink: #F2F2EE; --color-head-2: color-mix(in oklab, var(--color-head-ink) 8%, transparent);
+  --color-head-muted: #96978F;
+  --color-film: color-mix(in oklab, var(--color-paper-2) 72%, transparent);
+  --color-film-border: color-mix(in oklab, var(--color-paper-2) 85%, transparent);
+  --color-contour: var(--color-ink); --contour-op: 0.13;
+
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-body: ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-outlier: "Share Tech Mono", ui-monospace, Consolas, monospace; /* mono 仅用于代码/编号/数字（数据），不作标签声 */
+  --radius-card: 12px; --radius-item: 8px; --radius-pill: 999px; --rule-hair: 1px;
+  --shadow-card: 0 6px 20px color-mix(in oklab, var(--color-ink) 8%, transparent);
+  --cut: 16px;
+  --tracking-display: 0;
+}
+body.theme-dark {
+  --color-paper: #121316; --color-paper-2: #1E2024; --color-paper-3: #191B1E;
+  --color-ink: #F2F2EE; --color-ink-2: #B7B8B0; --color-muted: #96978F;
+  --color-rule: color-mix(in oklab, var(--color-ink) 14%, transparent);
+  --color-accent-ink: #121316; --color-focus: #E9F5A8;
+  --color-error: #FF6A45; --color-on-solid: #2A1206; --color-idle: #8A8C84; --color-idle-ink: #121316;
+  --color-link: #37B6F0;
+  --color-head: #0C0D0F; --color-film: color-mix(in oklab, var(--color-ink) 7%, transparent);
+  --color-film-border: color-mix(in oklab, var(--color-ink) 16%, transparent);
+  --color-contour: var(--color-ink);
+  --shadow-card: 0 8px 24px color-mix(in oklab, #000 45%, transparent);
+}
+/* 形状开关（JS 切 body class；token 值不变，只切几何策略） */
+body.shape-round { --radius-card: 14px; }
+body.shape-cut, body.shape-mix { --cut: 16px; }

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="前端风格对照器：在真实等高线、白膜、斜切角与青柠强调色之间，选出运维台要用的那一套。">
+<title>前端风格对照器 · lap-backstop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/d3-array@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-contour@4"></script>
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: light · accent: chromatic-chartreuse · display: display-condensed · body: system sans
+ * nav: kept (对照器控制条) · signature: d3-contour 真等高线场 + 青柠 HUD，深色头部浮于其上 · states: focus-visible / active / disabled / selected
+ * axes: light/display-condensed/chromatic · posture: utilitarian HUD · contrast: pass · v2.0.0
+ * Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V3 · weakest: R 窄屏只演示 420px 单列，桌面版式留待施工时定；已在此约束下把三档方向都排清楚
+ * Hallmark · waive 29 磨砂白膜 · 白膜是用户钦定的品牌签名，仅保留在底部 Dock 与深色头部，正文卡为实心
+ * Hallmark · waive 64 mono · 等宽仅用于真实代码/编号/时间戳/图表数据，状态标签改用正文声 */
+@import url("./tokens.css");
+@import url("./base.css");
+
+body { padding-bottom: calc(var(--space-2xl) + var(--space-3xl)); }
+
+/* ===== 真等高线：d3-contour 生成的等值线场 ===== */
+.contour { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: var(--contour-op); transition: opacity var(--dur-short) var(--ease-out); }
+.contour svg { width: 100%; height: 100%; display: block; }
+.contour path { fill: none; stroke: var(--color-contour); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.contour path.index { stroke-width: 1.6; }
+body.contour-none .contour { display: none; }
+body.contour-full { --contour-op: 0.20; }
+body.contour-faint { --contour-op: 0.13; }
+.contour-note { display: none; }
+body.contour-error .contour-note { display: block; position: fixed; left: var(--space-md); bottom: calc(var(--space-2xl) + var(--space-sm)); z-index: 30; font-family: var(--font-outlier); font-size: var(--text-xs); color: var(--color-muted); }
+
+/* ===== 控制条 ===== */
+.bar { position: sticky; top: 0; z-index: 200; background: var(--color-paper-2);
+  box-shadow: var(--shadow-card); padding: var(--space-sm) var(--space-md);
+  display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); align-items: center; }
+.bar h1 { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; margin-right: var(--space-xs); }
+.grp { display: flex; flex-direction: column; gap: var(--space-2xs); font-size: var(--text-xs); color: var(--color-muted); }
+.grp > span { color: var(--color-muted); }
+.row { display: flex; gap: var(--space-2xs); flex-wrap: wrap; }
+.opt { font-family: var(--font-body); font-size: var(--text-sm); padding: var(--space-2xs) var(--space-xs);
+  border: 1px solid var(--color-rule); background: transparent; color: var(--color-ink); cursor: pointer;
+  border-radius: var(--radius-item); transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.opt:hover { background: var(--color-paper-3); }
+.opt:active { transform: translateY(1px); }
+.opt:disabled { color: var(--color-muted); cursor: not-allowed; opacity: .6; }
+.opt.on { background: var(--color-accent); color: var(--color-accent-ink); border-color: transparent; font-weight: 600; }
+.preset { font-family: var(--font-display); font-weight: 600; }
+.swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; vertical-align: -2px; margin-right: var(--space-2xs); border: 1px solid var(--color-rule); }
+.swatch.amber { background: var(--sw-amber); }
+.swatch.lime { background: var(--sw-lime); }
+
+/* ===== 舞台 ===== */
+.stage { position: relative; z-index: 1; max-width: 420px; margin: var(--space-lg) auto 0; padding: 0 var(--space-sm); }
+
+/* 深色头部 */
+.head { background: var(--color-head); color: var(--color-head-ink); padding: var(--space-md) var(--space-sm) var(--space-sm); position: relative; overflow: hidden; }
+body.shape-cut .head, body.shape-mix .head { clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+body.shape-round .head { border-radius: var(--radius-card); }
+.head .tick { position: absolute; left: 0; top: 0; width: var(--space-2xl); height: 3px; background: var(--color-accent); }
+.head .top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-sm); }
+.head .who { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); }
+.head .uid { font-size: var(--text-xs); color: var(--color-head-muted); margin-top: var(--space-3xs); }
+.head .uid .code { font-family: var(--font-outlier); }
+.head .verdict { font-family: var(--font-outlier); font-size: var(--text-sm); color: var(--color-accent); margin-top: var(--space-sm); }
+.head .stats { display: flex; gap: var(--space-2xs); margin-top: var(--space-sm); }
+.head .stat { flex: 1; background: var(--color-head-2); padding: var(--space-sm) var(--space-sm); border: 1px solid color-mix(in oklab, var(--color-head-ink) 10%, transparent); }
+body.shape-round .head .stat { border-radius: var(--radius-item); }
+.head .num { font-family: var(--font-display); font-weight: 700; font-size: var(--text-2xl); line-height: 1; font-variant-numeric: tabular-nums; }
+.head .num small { font-family: var(--font-outlier); font-size: var(--text-xs); font-weight: 400; color: var(--color-head-muted); margin-left: var(--space-3xs); }
+.head .lab { font-size: var(--text-xs); color: var(--color-head-muted); margin-top: var(--space-2xs); }
+
+/* 分区标题 */
+.sec { margin-top: var(--space-lg); }
+.sec-h { display: flex; align-items: baseline; gap: var(--space-xs); font-family: var(--font-display); font-weight: 600; font-size: var(--text-md); margin-bottom: var(--space-sm); }
+.sec-h .ic { width: 14px; height: 14px; background: var(--color-ink); align-self: center; border-radius: 2px; }
+.sec-h .link { margin-left: auto; font-family: var(--font-body); font-size: var(--text-sm); color: var(--color-link); font-weight: 400; text-decoration: underline; text-underline-offset: 0.16em; text-decoration-thickness: 1px; }
+body.no-link .sec-h .link { color: var(--color-muted); }
+
+/* 卡片 */
+.card { padding: var(--space-sm); position: relative; color: var(--color-ink); background: var(--color-paper-2); box-shadow: var(--shadow-card); transition: background-color var(--dur-short) var(--ease-out); }
+body.film-all .card { background: var(--color-film); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--color-film-border); box-shadow: none; }
+body.shape-round .card { border-radius: var(--radius-card); }
+body.shape-cut .card { clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); border-radius: 0; }
+body.shape-mix .card { border-radius: var(--radius-card); }
+body.shape-mix .card.hero { clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); border-radius: 0; }
+
+.card .t { font-weight: 600; font-size: var(--text-md); margin-top: var(--space-2xs); }
+.card .d { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-2xs); }
+/* 状态标签：正文声（非等宽），失败/未探测靠形状与文字标签区分 */
+.tag { font-family: var(--font-body); font-size: var(--text-xs); font-weight: 600; padding: var(--space-3xs) var(--space-xs); display: inline-block; }
+body.shape-round .tag { border-radius: var(--radius-item); }
+.tag.fail { background: var(--color-error); color: var(--color-on-solid); }
+.tag.run { background: var(--color-run); color: var(--color-run-ink); }
+.tag.idle { background: transparent; color: var(--color-ink-2); border: 1px solid var(--color-rule); }
+.tag.ok { background: var(--color-accent); color: var(--color-accent-ink); }
+
+/* 进度条 */
+.track { height: 6px; background: var(--color-rule); margin-top: var(--space-xs); overflow: hidden; }
+body.shape-round .track { border-radius: 3px; }
+.track > i { display: block; height: 100%; background: var(--color-run); }
+.track.ok > i { background: var(--color-accent); }
+
+/* 折线图（数据可视化，polyline 非样条，准星=峰值） */
+.chart { margin-top: var(--space-xs); }
+.chart svg { width: 100%; height: 60px; }
+.chart .grid-l { stroke: var(--color-rule); stroke-dasharray: 3 4; }
+.chart .line { fill: none; stroke: var(--color-accent-ink); stroke-width: 2; opacity: .85; }
+.chart .peak { fill: var(--color-run); }
+.chart .cross { stroke: var(--color-ink-2); stroke-width: 1; }
+
+/* 六边形徽章墙 */
+.hexwall { display: flex; gap: var(--space-2xs); flex-wrap: wrap; margin-top: var(--space-xs); }
+.hex { width: 34px; height: 38px; background: var(--color-accent); color: var(--color-accent-ink);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  display: flex; align-items: center; justify-content: center; font-family: var(--font-outlier); font-size: var(--text-sm); font-weight: 700; }
+.hex.dim { background: var(--color-rule); color: var(--color-muted); }
+
+/* 按钮 */
+.btn { font-family: var(--font-display); font-weight: 600; font-size: var(--text-sm); padding: var(--space-xs) var(--space-md); border: none; cursor: pointer; background: var(--color-accent); color: var(--color-accent-ink); display: inline-block; margin-top: var(--space-sm); transition: transform var(--dur-micro) var(--ease-out), filter var(--dur-micro) var(--ease-out); }
+.btn:hover { filter: brightness(1.05); }
+.btn:active { transform: translateY(1px); }
+body.shape-round .btn { border-radius: var(--radius-item); }
+body.shape-cut .btn, body.shape-mix .btn { clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
+.btn.ghost { background: transparent; border: 1px solid var(--color-ink); color: var(--color-ink); }
+body.film-all .btn.ghost, body.film-part .btn.ghost { border-color: var(--color-ink); }
+
+/* Dock + FAB */
+.dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--space-md); z-index: 15;
+  display: flex; align-items: center; gap: var(--space-3xs); background: var(--color-paper-2);
+  box-shadow: var(--shadow-card); padding: var(--space-2xs); border-radius: var(--radius-pill); }
+.dock .di { width: 44px; height: 44px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; color: var(--color-muted); font-size: var(--text-xs); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.dock .di:hover { background: var(--color-paper-3); }
+.dock .di:active { transform: scale(.94); }
+.dock .di.on { background: var(--color-ink); color: var(--color-paper); }
+.dock .fab { width: 56px; height: 56px; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-ink); display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: var(--text-xs); margin-left: var(--space-2xs); cursor: pointer; transition: transform var(--dur-micro) var(--ease-out); }
+.dock .fab:active { transform: scale(.94); }
+body.film-all .dock, body.film-part .dock { background: var(--color-film); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--color-film-border); }
+
+/* 图例 + 说明 */
+.legend { max-width: 420px; margin: var(--space-sm) auto 0; padding: 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-ink-2); display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); }
+.legend .chip { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.legend .sw { width: 12px; height: 12px; border-radius: 2px; }
+.note { max-width: 420px; margin: var(--space-md) auto 0; padding: 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); line-height: 1.5; }
+
+/* 手机：控制条改成横向可滚的一行，开关够大易点 */
+@media (max-width: 40rem) {
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: flex-start; }
+  .bar::-webkit-scrollbar { display: none; }
+  .bar h1 { display: none; }
+  .grp { flex: 0 0 auto; }
+  .row { flex-wrap: nowrap; }
+  .opt { min-height: 44px; padding: var(--space-xs) var(--space-sm); white-space: nowrap; }
+}
+</style>
+</head>
+<body class="theme-light shape-mix film-part contour-faint">
+  <div class="contour" id="contour" aria-hidden="true"><svg id="contourSvg" preserveAspectRatio="xMidYMid slice"></svg></div>
+  <div class="contour-note">等高线库未加载（d3-contour 需联网），刷新即可。</div>
+
+  <header class="bar">
+    <h1>风格对照器</h1>
+
+    <div class="grp"><span>总方向</span>
+      <div class="row">
+        <button class="opt preset" data-preset="A" type="button">A 硬核游戏</button>
+        <button class="opt preset on" data-preset="C" type="button">C 混合（推荐）</button>
+        <button class="opt preset" data-preset="B" type="button">B 亲和 App</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>强调色</span>
+      <div class="row">
+        <button class="opt on" data-accent="#FFEA00" type="button"><i class="swatch amber"></i>工业黄</button>
+        <button class="opt" data-accent="#C6E84F" type="button"><i class="swatch lime"></i>青柠</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>卡片形状</span>
+      <div class="row">
+        <button class="opt" data-shape="cut" type="button">斜切角</button>
+        <button class="opt" data-shape="round" type="button">圆角</button>
+        <button class="opt on" data-shape="mix" type="button">混合</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>等高线</span>
+      <div class="row">
+        <button class="opt" data-contour="full" type="button">满铺</button>
+        <button class="opt on" data-contour="faint" type="button">淡水印</button>
+        <button class="opt" data-contour="none" type="button">无</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>白膜</span>
+      <div class="row">
+        <button class="opt" data-film="all" type="button">每层</button>
+        <button class="opt on" data-film="part" type="button">仅头部浮层</button>
+        <button class="opt" data-film="none" type="button">无</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>数据蓝</span>
+      <div class="row">
+        <button class="opt on" data-link="1" type="button">放行</button>
+        <button class="opt" data-link="0" type="button">禁用</button>
+      </div>
+    </div>
+
+    <div class="grp"><span>主题</span>
+      <div class="row">
+        <button class="opt on" data-theme="light" type="button">浅色</button>
+        <button class="opt" data-theme="dark" type="button">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="head">
+      <span class="tick" aria-hidden="true"></span>
+      <div class="top">
+        <div>
+          <h2 class="who">今日 · 总览</h2>
+          <div class="uid">设备 <span class="code">SYS-01</span>，2026-12-09</div>
+        </div>
+        <span class="tag ok">就绪</span>
+      </div>
+      <p class="verdict">今日运行 4 次，成功 3，待处理 1</p>
+      <div class="stats">
+        <div class="stat"><div class="num">4<small>次</small></div><div class="lab">今日运行</div></div>
+        <div class="stat"><div class="num">75<small>%</small></div><div class="lab">成功率</div></div>
+        <div class="stat"><div class="num">1<small>项</small></div><div class="lab">待处理</div></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h3 class="sec-h"><span class="ic" aria-hidden="true"></span>[失败待处理]<a class="link" href="#">全部</a></h3>
+      <div class="card hero">
+        <span class="tag fail">失败</span>
+        <div class="t">基地收集 · 重试耗尽</div>
+        <p class="d"><span style="font-family:var(--font-outlier)">E_MAA</span>，12:04 生成 2 张证据截图</p>
+        <button class="btn ghost" type="button">查看证据</button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h3 class="sec-h"><span class="ic" aria-hidden="true"></span>[当前运行]<a class="link" href="#">详情</a></h3>
+      <div class="card">
+        <span class="tag run">运行中</span>
+        <div class="t">日常副本 · 龙门市区</div>
+        <div class="track" role="progressbar" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100" aria-label="完成度"><i style="width:62%"></i></div>
+        <p class="d">阶段 3/5，已运行 04:12</p>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h3 class="sec-h"><span class="ic" aria-hidden="true"></span>[下次触发]</h3>
+      <div class="card">
+        <div class="t"><span style="font-family:var(--font-outlier)">07:30</span>，每日收菜</div>
+        <p class="d">保温剩余 <b>12 分钟</b>，环境就绪</p>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h3 class="sec-h"><span class="ic" aria-hidden="true"></span>[最近运行]<a class="link" href="#">更多</a></h3>
+      <div class="card">
+        <div class="chart">
+          <svg viewBox="0 0 320 60" preserveAspectRatio="none" role="img" aria-label="近 7 日成功次数折线图，准星标出峰值">
+            <line class="grid-l" x1="0" y1="15" x2="320" y2="15"/>
+            <line class="grid-l" x1="0" y1="35" x2="320" y2="35"/>
+            <line class="grid-l" x1="0" y1="55" x2="320" y2="55"/>
+            <polyline class="line" points="10,45 60,30 110,38 160,18 210,26 260,10 310,20"/>
+            <g class="peak"><rect x="157" y="15" width="6" height="6"/><rect x="257" y="7" width="6" height="6"/></g>
+            <g class="cross"><line x1="160" y1="8" x2="160" y2="28"/><line x1="150" y1="18" x2="170" y2="18"/></g>
+          </svg>
+        </div>
+        <p class="d">近 7 日成功次数，准星标出峰值</p>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h3 class="sec-h"><span class="ic" aria-hidden="true"></span>[成就]<a class="link" href="#">更多</a></h3>
+      <div class="card">
+        <div class="hexwall" role="img" aria-label="成就徽章墙，已解锁三项共 101">
+          <div class="hex">18</div><div class="hex">44</div><div class="hex">39</div>
+          <div class="hex dim" aria-hidden="true"></div><div class="hex dim" aria-hidden="true"></div>
+        </div>
+        <p class="d">总收集 101</p>
+      </div>
+    </section>
+
+    <p class="note">等高线现由 d3-contour 从 fBm 高度场提取真等值线，每 5 条加粗一条计曲线。切「淡水印 / 满铺 / 无」看留多少；切「深色」验证反相后是否仍读得出地形感。</p>
+  </main>
+
+  <div class="legend">
+    <span class="chip"><i class="sw" style="background:var(--color-accent)"></i>可用 / 品牌</span>
+    <span class="chip"><i class="sw" style="background:var(--color-run)"></i>运行中 / 保温</span>
+    <span class="chip"><i class="sw" style="background:var(--color-error)"></i>失败</span>
+    <span class="chip"><i class="sw" style="background:var(--color-idle)"></i>未探测 / 关机</span>
+    <span class="chip"><i class="sw" style="background:var(--color-link)"></i>链接 / 数值</span>
+  </div>
+
+  <nav class="dock" aria-label="主导航">
+    <div class="di on" role="button" tabindex="0">今日</div>
+    <div class="di" role="button" tabindex="0">作业</div>
+    <div class="di" role="button" tabindex="0">环境</div>
+    <div class="di" role="button" tabindex="0">设置</div>
+    <div class="fab" role="button" tabindex="0">跑一次</div>
+  </nav>
+
+<script>
+  const root=document.documentElement, body=document.body;
+
+  /* ===== 真等高线：高度场(fBm) -> d3-contour 等值线 ===== */
+  (function drawContours(){
+    if(!window.d3 || !d3.contours){ body.classList.add('contour-error'); return; }
+    const N=180, M=240, W=1000, H=1600;
+    const seed=1337; let s=seed;
+    const rand=()=>{ s=(s*1103515245+12345)&0x7fffffff; return s/0x7fffffff; };
+    const G={}; const rnd=i=>{const k=i>>>0; if(G[k]===undefined)G[k]=rand(); return G[k];};
+    const fade=t=>t*t*t*(t*(t*6-15)+10);
+    const lerp=(a,b,t)=>a+(b-a)*t;
+    function vnoise(x,y){
+      const x0=Math.floor(x), y0=Math.floor(y), x1=x0+1, y1=y0+1;
+      const tx=fade(x-x0), ty=fade(y-y0);
+      const a=lerp(rnd(x0+y0*57), rnd(x1+y0*57), tx);
+      const b=lerp(rnd(x0+y1*57), rnd(x1+y1*57), tx);
+      return lerp(a,b,ty);
+    }
+    const values=new Float64Array(N*M); let mn=Infinity,mx=-Infinity;
+    for(let j=0;j<M;j++)for(let i=0;i<N;i++){
+      let v=0, amp=1, f=1/44, norm=0;
+      for(let o=0;o<5;o++){ v+=amp*vnoise(i*f+seed, j*f+seed*1.7); norm+=amp; amp*=0.5; f*=2; }
+      v/=norm; values[j*N+i]=v; if(v<mn)mn=v; if(v>mx)mx=v;
+    }
+    const step=0.016, thresholds=[];
+    for(let t=mn+step;t<mx;t+=step) thresholds.push(t);
+    const contours=d3.contours().size([N,M]).thresholds(thresholds)(Array.from(values));
+    const sx=W/N, sy=H/M;
+    function ringPath(ring){ let d=''; for(let i=0;i<ring.length;i++){const p=ring[i]; d+=(i?'L':'M')+(p[0]*sx).toFixed(1)+' '+(p[1]*sy).toFixed(1);} return d+'Z'; }
+    const svg=document.getElementById('contourSvg');
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);
+    let out='';
+    contours.forEach((c,ci)=>{
+      let dstr='';
+      c.coordinates.forEach(poly=>poly.forEach(ring=>{ dstr+=ringPath(ring); }));
+      if(!dstr) return;
+      out+='<path'+((ci%5===0)?' class="index"':'')+' d="'+dstr+'"/>';
+    });
+    svg.innerHTML=out;
+  })();
+
+  /* ===== 开关逻辑（wiring 保持） ===== */
+  const presets={
+    A:{accent:'#FFEA00',shape:'cut',contour:'full',film:'all',theme:'light',link:1},
+    B:{accent:'#C6E84F',shape:'round',contour:'none',film:'none',theme:'light',link:1},
+    C:{accent:'#FFEA00',shape:'mix',contour:'faint',film:'part',theme:'light',link:1}
+  };
+  function setAccent(hex){root.style.setProperty('--color-accent',hex);
+    document.querySelectorAll('[data-accent]').forEach(b=>b.classList.toggle('on',b.dataset.accent===hex));}
+  function setShape(s){body.classList.remove('shape-cut','shape-round','shape-mix');body.classList.add('shape-'+s);
+    document.querySelectorAll('[data-shape]').forEach(b=>b.classList.toggle('on',b.dataset.shape===s));}
+  function setContour(c){body.classList.remove('contour-full','contour-faint','contour-none');body.classList.add('contour-'+c);
+    document.querySelectorAll('[data-contour]').forEach(b=>b.classList.toggle('on',b.dataset.contour===c));}
+  function setFilm(f){body.classList.remove('film-all','film-part','film-none');body.classList.add('film-'+f);
+    document.querySelectorAll('[data-film]').forEach(b=>b.classList.toggle('on',b.dataset.film===f));}
+  function setTheme(t){body.classList.toggle('theme-dark',t==='dark');
+    document.querySelectorAll('[data-theme]').forEach(b=>b.classList.toggle('on',b.dataset.theme===t));}
+  function setLink(v){body.classList.toggle('no-link',!v);
+    document.querySelectorAll('[data-link]').forEach(b=>b.classList.toggle('on',(+b.dataset.link)===(+v)));}
+
+  document.querySelectorAll('.opt').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      if(btn.dataset.preset){const p=presets[btn.dataset.preset];
+        setAccent(p.accent);setShape(p.shape);setContour(p.contour);setFilm(p.film);setTheme(p.theme);setLink(p.link);
+        document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('on',x===btn));return;}
+      if(btn.dataset.accent)setAccent(btn.dataset.accent);
+      if(btn.dataset.shape)setShape(btn.dataset.shape);
+      if(btn.dataset.contour)setContour(btn.dataset.contour);
+      if(btn.dataset.film)setFilm(btn.dataset.film);
+      if(btn.dataset.theme)setTheme(btn.dataset.theme);
+      if(btn.dataset.link!==undefined)setLink(btn.dataset.link);
+    });
+  });
+  /* Dock 选中态（无路由，仅演示切换） */
+  document.querySelectorAll('.dock .di').forEach(d=>d.addEventListener('click',()=>{
+    document.querySelectorAll('.dock .di').forEach(x=>x.classList.remove('on'));d.classList.add('on');
+  }));
+  /* role=button 元素键盘可达：Enter / Space 触发 */
+  document.querySelectorAll('.dock [role="button"]').forEach(el=>{
+    el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){ e.preventDefault(); el.click(); } });
+  });
+</script>
+</body>
+</html>

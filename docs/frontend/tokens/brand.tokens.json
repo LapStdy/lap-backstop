@@ -1,0 +1,153 @@
+{
+  "$schema": "https://www.designtokens.org/schemata/2025.01/schema.json",
+  "name": "lap-backstop-frontend",
+  "version": "3.0.0-draft",
+  "meta": {
+    "direction": "C 混合 · 工业黄（用户 2026-12-09 拍定）",
+    "skeleton": "终末地/森空岛可读骨架为体；等高线+白膜+斜切角降为签名点缀",
+    "source": "由 style-comparator.html + tokens.css（Hallmark 重绘版）实测值冻结",
+    "consumers": ["web/桌面 React -> CSS 变量", "android Compose -> MaterialTheme/Color 生成"],
+    "state_enums": "环境/运行/阶段/结论 枚举取自 docs/09 与 docs/03，非臆造"
+  },
+  "color": {
+    "$type": "color",
+    "primitive": {
+      "lime": { "$value": "#C6E84F" },
+      "amber": { "$value": "#FFEA00" },
+      "runOrange": { "$value": "#F08C00" },
+      "errorRed": { "$value": "#A62E08" },
+      "dataBlue": { "$value": "#0A8CC2" },
+      "carbon": { "$value": "#1A1A1A" },
+      "graphite": { "$value": "#2B2D31" },
+      "nearBlack": { "$value": "#121316" },
+      "panelDark": { "$value": "#1E2024" },
+      "paperLight": { "$value": "#F5F6F8" },
+      "white": { "$value": "#FFFFFF" }
+    },
+    "semantic": {
+      "paper": {
+        "$value": { "default": "#F5F6F8", "dark": "#121316" },
+        "comment": "页面底（浅色=图纸灰，深色=近黑）"
+      },
+      "surface": {
+        "$value": { "default": "#FFFFFF", "dark": "#1E2024" },
+        "comment": "实心卡/浮层面板底"
+      },
+      "surfaceSunken": {
+        "$value": { "default": "#ECEEF1", "dark": "#191B1E" }
+      },
+      "ink": {
+        "$value": { "default": "#1A1A1A", "dark": "#F2F2EE" },
+        "comment": "正文主色"
+      },
+      "inkSecondary": {
+        "$value": { "default": "#5C5E57", "dark": "#B7B8B0" }
+      },
+      "muted": {
+        "$value": { "default": "#6A6C64", "dark": "#96978F" },
+        "comment": "次要/说明；已按像素对比度门从 #8A8C84 加深到 #6A6C64（≥4.5:1）"
+      },
+      "rule": {
+        "$value": { "default": "rgba(26,26,26,0.10)", "dark": "rgba(242,242,238,0.14)" },
+        "comment": "发丝线/描边"
+      },
+      "accent": {
+        "$value": "#FFEA00",
+        "comment": "品牌=可用/就绪态（单一色相，品牌即正向态）"
+      },
+      "accentInk": {
+        "$value": { "default": "#1A1A1A", "dark": "#121316" },
+        "comment": "落在 accent 上的文字"
+      },
+      "focus": {
+        "$value": { "default": "#1A1A1A", "dark": "#E9F5A8" },
+        "comment": "焦点环，≥3:1"
+      },
+      "link": {
+        "$value": { "default": "#0A8CC2", "dark": "#37B6F0" },
+        "comment": "仅用于可点链接/纯数值高亮，不参与状态语义"
+      }
+    },
+    "state": {
+      "$comment": "状态语义色——直接映射后端枚举，两端共用",
+      "ready": { "$value": "#FFEA00", "maps": "env.ready / run.succeeded / verdict.completed", "ink": "#1A1A1A" },
+      "busy": { "$value": "#F08C00", "maps": "env.busy / run.executing|verifying|preparing|waiting|cleaning|recovering / phase.running", "ink": "#2A1600" },
+      "failed": { "$value": "#A62E08", "maps": "env.failed / run.failed / phase.failed|timed_out / verdict.failed / notify.failed", "ink": "#FFFFFF" },
+      "degraded": { "$value": "#C79A00", "maps": "env.degraded", "ink": "#1A1A1A" },
+      "idle": { "$value": "#6E7069", "maps": "env.off|unknown / run.scheduled|queued / verdict.unknown / phase.pending|skipped", "ink": "#F5F6F8", "style": "outline" },
+      "cancelled": { "$value": "#6E7069", "maps": "run.cancelled / run.interrupted(shutdown)", "ink": "#F5F6F8", "style": "outline" },
+      "info": { "$value": "#0A8CC2", "maps": "advisor.* / config.applied", "ink": "#FFFFFF" }
+    }
+  },
+  "shape": {
+    "$type": "dimension",
+    "radiusCard": { "$value": "12px", "comment": "圆角为体（森空岛可读性）" },
+    "radiusItem": { "$value": "8px" },
+    "radiusPill": { "$value": "999px", "comment": "Dock / 胶囊" },
+    "radiusNone": { "$value": "0px" },
+    "cut": { "$value": "16px", "comment": "斜切角尺寸——仅签名件（头部/主按钮/hero 卡）用 clip-path 切角，正文卡不切" },
+    "cutSmall": { "$value": "10px", "comment": "主操作钮切角" }
+  },
+  "surface": {
+    "$comment": "白膜（frosted）与等高线（contour）——用户钦定的两样，scoped 使用",
+    "film": {
+      "fill": { "$value": { "default": "rgba(255,255,255,0.72)", "dark": "rgba(242,242,238,0.07)" } },
+      "blur": { "$value": "12px" },
+      "border": { "$value": { "default": "rgba(255,255,255,0.85)", "dark": "rgba(242,242,238,0.16)" } },
+      "usage": "仅深色头部 + 浮动 Dock + 弹层；正文卡用实心 surface"
+    },
+    "contour": {
+      "engine": "d3-contour (marching squares) over fBm value-noise heightfield",
+      "lineWidth": { "$value": "1px" },
+      "indexEvery": { "$value": 5, "comment": "每 5 条一条计曲线，加粗到 1.6px" },
+      "opacity": { "$value": { "faint": 0.13, "full": 0.20, "none": 0 }, "comment": "淡水印为默认；深色反相（浅线）" },
+      "stroke": { "$value": { "default": "#1A1A1A", "dark": "#F2F2EE" } }
+    }
+  },
+  "typography": {
+    "$comment": "两家族 + 等宽 outlier（等宽仅用于代码/编号/时间戳/图表数据，不作标签声）",
+    "family": {
+      "display": { "$value": "\"Chakra Petch\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif" },
+      "body": { "$value": "system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif" },
+      "mono": { "$value": "\"Share Tech Mono\", ui-monospace, Consolas, monospace" }
+    },
+    "size": {
+      "$type": "dimension",
+      "xs": { "$value": "0.75rem" }, "sm": { "$value": "0.875rem" }, "md": { "$value": "1rem" },
+      "lg": { "$value": "1.2rem" }, "xl": { "$value": "1.44rem" }, "2xl": { "$value": "1.728rem" }, "3xl": { "$value": "2.074rem" }
+    },
+    "numeric": { "tabular": { "$value": true, "comment": "统计数字/表格数字用 tabular-nums" } },
+    "rule": { "labelsSentenceCase": { "$value": true, "comment": "标签/眉标句子大小写、不加字距（Hallmark floor，去 AI 味）" } }
+  },
+  "motion": {
+    "$type": "duration",
+    "micro": { "$value": "120ms" }, "short": { "$value": "220ms" }, "long": { "$value": "420ms" },
+    "easing": {
+      "$type": "cubicBezier",
+      "out": { "$value": [0.16, 1, 0.3, 1] },
+      "in": { "$value": [0.7, 0, 0.84, 0] },
+      "inOut": { "$value": [0.65, 0, 0.35, 1] }
+    },
+    "signature": {
+      "$comment": "机能动效词汇（施工期用 View Transitions / 滚动驱动等原生实现）",
+      "hardCut": { "$value": "steps/linear，非 ease 弹入" },
+      "scanline": { "$value": "顶部 accent 扫描线" },
+      "odometer": { "$value": "数字翻滚（tabular）" },
+      "watermark": { "$value": "半透明大数字水印" }
+    },
+    "reducedMotion": { "$value": "尊重 prefers-reduced-motion，全部静止" }
+  },
+  "spacing": {
+    "$type": "dimension",
+    "$comment": "4px 栅格",
+    "3xs": { "$value": "2px" }, "2xs": { "$value": "4px" }, "xs": { "$value": "8px" },
+    "sm": { "$value": "12px" }, "md": { "$value": "16px" }, "lg": { "$value": "24px" },
+    "xl": { "$value": "40px" }, "2xl": { "$value": "64px" }, "3xl": { "$value": "96px" }, "4xl": { "$value": "144px" }
+  },
+  "layout": {
+    "$type": "dimension",
+    "container": { "$value": "1440px" },
+    "gutter": { "$value": { "desktop": "64px", "tablet": "24px", "phone": "16px" } },
+    "phoneStage": { "$value": "420px", "comment": "对照器演示宽；真实响应式以断点为准" }
+  }
+}
