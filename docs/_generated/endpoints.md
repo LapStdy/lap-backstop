@@ -3,12 +3,13 @@
 
 # 端点清单
 
-来源：`core/api/app.py` 的 `ROUTES`，共 35 条；路径为 `/api/v1` 前缀后的标准形（去前缀、留 `{参数}` 捕获），按（路径、方法）排序。
+来源：`core/api/app.py` 的 `ROUTES`，共 36 条；路径为 `/api/v1` 前缀后的标准形（去前缀、留 `{参数}` 捕获），按（路径、方法）排序。
 流式端点不经 `ROUTES`：全局与单运行事件流见 `core/api/app.py` 的 `event_frames` 与 `run_event_frames`。
 说明列取处理器 docstring 首行，无 docstring 时为空。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| POST | /advisor/suggest | 请求一次 AI 建议；缺席三路径返回 200 与 disabled 弃权应答。 |
 | GET | /environments | 环境列表。 |
 | GET | /environments/{id} | 环境详情与状态。 |
 | POST | /environments/{id}/prepare | 手动预热：把环境带向 ready；环境 busy 时按 409 拒绝。 |

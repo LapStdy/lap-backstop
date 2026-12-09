@@ -209,6 +209,28 @@ def test_suggest_requires_bearer_token(app: ApiApp, database: Path) -> None:
         {"kind": "screen_triage", "budget": 800},
         {"kind": "screen_triage", "evidence": "ev-1"},
         {"kind": "screen_triage", "evidence": [1]},
+    ],
+    ids=[
+        "non-object-body",
+        "unknown-field",
+        "missing-kind",
+        "kind-outside-five",
+        "context-not-object",
+        "budget-not-object",
+        "evidence-not-array",
+        "evidence-item-not-string",
+    ],
+)
+def test_bad_body_shapes_return_400_not_500(app: ApiApp, database: Path, payload: object) -> None:
+    response = suggest(app, payload)
+    assert response.status == 400
+    assert error_of(response)[0] == "E_BAD_REQUEST"
+    assert advisor_calls(database) == 0
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
         {"kind": "screen_triage", "evidence": ["C:\\runs\\end.webp"]},
         {"kind": "screen_triage", "evidence": ["runs/../secret.webp"]},
         {"kind": "screen_triage", "evidence": ["/etc/passwd"]},
@@ -226,14 +248,6 @@ def test_suggest_requires_bearer_token(app: ApiApp, database: Path) -> None:
         {"kind": "screen_triage", "schema_version": None},
     ],
     ids=[
-        "non-object-body",
-        "unknown-field",
-        "missing-kind",
-        "kind-outside-five",
-        "context-not-object",
-        "budget-not-object",
-        "evidence-not-array",
-        "evidence-item-not-string",
         "evidence-windows-path",
         "evidence-dotdot-segment",
         "evidence-absolute-posix",
@@ -251,7 +265,7 @@ def test_suggest_requires_bearer_token(app: ApiApp, database: Path) -> None:
         "schema-version-null",
     ],
 )
-def test_bad_bodies_return_400_not_500(app: ApiApp, database: Path, payload: object) -> None:
+def test_bad_body_values_return_400_not_500(app: ApiApp, database: Path, payload: object) -> None:
     response = suggest(app, payload)
     assert response.status == 400
     assert error_of(response)[0] == "E_BAD_REQUEST"

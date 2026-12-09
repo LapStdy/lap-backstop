@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from contracts import (
     Advisor,
@@ -22,12 +23,6 @@ from contracts import (
     RunState,
     Verdict,
     VerdictStatus,
-)
-from core.advisor.config import AdvisorConfig
-from core.advisor.gateway import (
-    AdvisorFactoryDeps,
-    AdvisorServiceLike,
-    build_advisor_factory,
 )
 from core.environments.service import EnvironmentService
 from core.events.evidence import EvidenceService
@@ -48,6 +43,13 @@ from storage.repositories.events import EventLog
 from storage.repositories.job_runs import JobRunRecord
 from storage.repositories.job_templates import JobTemplateRepository
 from storage.repositories.resources import ResourceRepository
+
+if TYPE_CHECKING:
+    # 只用于注解：executor 在模块层被 notify.selftest 导入，若在模块层导入
+    # advisor.config / advisor.gateway 会经 notify.egress → notify.__init__ 绕回
+    # executor，形成循环导入；运行期改为函数内延迟导入。
+    from core.advisor.config import AdvisorConfig
+    from core.advisor.gateway import AdvisorServiceLike
 
 _TERMINAL_BY_VERDICT: Mapping[VerdictStatus, RunState] = {
     VerdictStatus.COMPLETED: RunState.SUCCEEDED,
@@ -171,6 +173,8 @@ class WorkerExecutor:
         connection: sqlite3.Connection,
     ) -> AdvisorFactory | None:
         """按 settings 快照装配 advisor 工厂；未启用时 None 即上下文 advisor 缺席。"""
+        from core.advisor.gateway import AdvisorFactoryDeps, build_advisor_factory
+
         return build_advisor_factory(
             AdvisorFactoryDeps(
                 connection=connection,
