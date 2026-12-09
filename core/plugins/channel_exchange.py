@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from contracts import RunContext
-from core.plugins import rpc
+from core.plugins import rpc, rpc_types
 from core.plugins.channel_session import ChannelSession
 from core.plugins.errors import (
     WorkerCallError,
@@ -49,28 +49,50 @@ class ChannelExchange:
         ctx: RunContext,
     ) -> object:
         """执行一次能力调用，返回 worker 的原始结果值；失败形态见 ``WorkerChannel.call``。"""
+        return self.call_with_timeout((capability, method), args, ctx, None)
+
+    def call_with_timeout(
+        self,
+        capability_method: tuple[str, str],
+        args: Mapping[str, Any],
+        ctx: RunContext,
+        timeout_seconds: float | None,
+    ) -> object:
+        """带单次超时覆盖的调用：与通道上限取较小者，只能缩短不能放长。"""
+        if timeout_seconds is not None and timeout_seconds <= 0:
+            raise ValueError(f"timeout_seconds 必须大于 0，收到 {timeout_seconds}")
         call_id = self._next_call_id()
-        ticket = PendingCall(call_id, capability, method)
+        ticket = PendingCall(call_id, capability_method[0], capability_method[1])
         self._session.send(
             {
                 "kind": rpc.CALL,
                 "id": call_id,
-                "capability": capability,
-                "method": method,
+                "capability": capability_method[0],
+                "method": capability_method[1],
                 "args": dict(args),
                 "context": rpc.encode_context(ctx),
             }
         )
-        return self._await_result(ticket, ctx)
+        return self._await_result(ticket, ctx, timeout_seconds)
 
     def _next_call_id(self) -> int:
         self._call_id += 1
         return self._call_id
 
-    def _await_result(self, ticket: PendingCall, ctx: RunContext) -> object:
+    def _await_result(
+        self,
+        ticket: PendingCall,
+        ctx: RunContext,
+        timeout_seconds: float | None,
+    ) -> object:
         """等待本条调用的结果，期间处理日志与回调，超时或取消时结束进程。"""
         limits = self._session.limits
-        deadline = time.monotonic() + limits.call_timeout_seconds
+        effective = (
+            limits.call_timeout_seconds
+            if timeout_seconds is None
+            else min(limits.call_timeout_seconds, timeout_seconds)
+        )
+        deadline = time.monotonic() + effective
         cancel_deadline: float | None = None
         while True:
             now = time.monotonic()
@@ -86,7 +108,7 @@ class ChannelExchange:
                 self._session.fail_process(reason="调用超时")
                 raise WorkerTimeoutError(
                     f"{ticket.capability}.{ticket.method} 超过调用超时 "
-                    f"{limits.call_timeout_seconds:.1f} 秒，worker 已结束"
+                    f"{effective:.1f} 秒，worker 已结束"
                 )
             reply = self._session.receive(deadline, now)
             if reply is None:
@@ -184,7 +206,17 @@ def _run_callback(op: object, args: Mapping[str, Any], ctx: RunContext) -> objec
             Path(_text(args, "path")),
             _text(args, "summary"),
         )
+    if op == "advisor":
+        return _advisor_callback(args, ctx)
     raise WorkerPayloadError(f"未知回调：{op!r}")
+
+
+def _advisor_callback(args: Mapping[str, Any], ctx: RunContext) -> object:
+    """op=advisor：把插件的 advise 请求转交内核网关，应答编码回传。"""
+    if ctx.advisor is None:
+        raise WorkerPayloadError("内核未注入 Advisor 网关，无法处理 advisor 回调")
+    request = rpc_types.decode_advisor_request(args.get("request"))
+    return rpc_types.encode_advisor_response(ctx.advisor.advise(request))
 
 
 def _describe_failure(reply: Mapping[str, Any], capability: str, method: str) -> str:

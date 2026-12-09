@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import importlib
 import sqlite3
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from contracts import (
+    Advisor,
     CancelToken,
     Clock,
     Logger,
@@ -20,6 +22,12 @@ from contracts import (
     RunState,
     Verdict,
     VerdictStatus,
+)
+from core.advisor.config import AdvisorConfig
+from core.advisor.gateway import (
+    AdvisorFactoryDeps,
+    AdvisorServiceLike,
+    build_advisor_factory,
 )
 from core.environments.service import EnvironmentService
 from core.events.evidence import EvidenceService
@@ -32,7 +40,7 @@ from core.plugins.errors import PluginError, WorkerCancelledError, WorkerTimeout
 from core.plugins.registry import PluginRegistry
 from core.resources.service import LeaseService
 from core.worker.executor_projection import ConfigProjector
-from core.worker.executor_scope import RunScopeFactory
+from core.worker.executor_scope import AdvisorFactory, RunScopeFactory
 from core.worker.executor_settlement import RunSettlement
 from core.worker.run_progress import RunProgressRegistry
 from core.worker.run_scope import CancelFlag, RunScope
@@ -78,6 +86,8 @@ class ExecutorServices:
     events: EventLog
     clock: Clock
     log: Logger
+    # 按运行注入 Advisor 网关的工厂；缺省 None 即 advisor 缺席（docs/05 RunContext）。
+    advisor_factory: AdvisorFactory | None = None
 
     @classmethod
     def build(
@@ -106,6 +116,17 @@ class ExecutorServices:
 def _never_shutdown() -> bool:
     """未注入停机信号时的缺省信号：永不请求停机。"""
     return False
+
+
+def _advisor_service(
+    connection: sqlite3.Connection,
+    clock: Clock,
+    config: AdvisorConfig,
+    advisor: Advisor,
+) -> AdvisorServiceLike:
+    """构造 A3 的 AdvisorService；服务实现未进基点前按卡面签名动态导入。"""
+    service_cls = importlib.import_module("core.advisor.service").AdvisorService
+    return service_cls(connection, clock, config, advisor, notify=None)
 
 
 class WorkerExecutor:
@@ -137,7 +158,32 @@ class WorkerExecutor:
         self._verdicts = services.verdicts
         self._settlement = RunSettlement(services, cancel, shutdown, options.sleep)
         self._projector = ConfigProjector(registry, services, self._settlement)
-        self._scopes = RunScopeFactory(services, registry, options.data_root, cancel)
+        factory = self._advisor_factory(services, registry, options, connection)
+        self._scopes = RunScopeFactory(
+            replace(services, advisor_factory=factory), registry, options.data_root, cancel
+        )
+
+    def _advisor_factory(
+        self,
+        services: ExecutorServices,
+        registry: PluginRegistry,
+        options: ExecutorOptions,
+        connection: sqlite3.Connection,
+    ) -> AdvisorFactory | None:
+        """按 settings 快照装配 advisor 工厂；未启用时 None 即上下文 advisor 缺席。"""
+        return build_advisor_factory(
+            AdvisorFactoryDeps(
+                connection=connection,
+                clock=self._clock,
+                registry=registry,
+                templates=services.templates,
+                evidence=services.evidence,
+                events=services.events,
+                data_root=options.data_root,
+                log=self._log,
+                service_provider=_advisor_service,
+            )
+        )
 
     def execute(self, run_id: str) -> JobRunRecord:
         """推进一步：恢复等待、准备、执行、验证、清理，直到终态或等待时机。

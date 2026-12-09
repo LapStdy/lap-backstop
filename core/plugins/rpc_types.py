@@ -15,6 +15,8 @@ from enum import StrEnum
 from typing import Any, Union, cast, get_args, get_origin, get_type_hints
 
 from contracts import (
+    AdvisorRequest,
+    AdvisorResponse,
     CheckResult,
     EnvironmentProbe,
     EnvironmentRef,
@@ -175,6 +177,26 @@ def encode_recovery_result(result: RecoveryResult) -> dict[str, Any]:
 def decode_recovery_result(value: Any) -> RecoveryResult:
     """JSON 转恢复结果。"""
     return decode_record(RecoveryResult, value, "recovery_result")
+
+
+def encode_advisor_request(request: AdvisorRequest) -> dict[str, Any]:
+    """advisor 请求转 JSON。"""
+    return _record(request)
+
+
+def decode_advisor_request(value: Any) -> AdvisorRequest:
+    """JSON 转 advisor 请求。"""
+    return decode_record(AdvisorRequest, value, "advisor_request")
+
+
+def encode_advisor_response(response: AdvisorResponse) -> dict[str, Any]:
+    """advisor 响应转 JSON。"""
+    return _record(response)
+
+
+def decode_advisor_response(value: Any) -> AdvisorResponse:
+    """JSON 转 advisor 响应。"""
+    return decode_record(AdvisorResponse, value, "advisor_response")
 
 
 def encode_verdict(verdict: Verdict) -> dict[str, Any]:

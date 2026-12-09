@@ -81,7 +81,7 @@ class WorkerChannel:
         """执行一次能力调用，返回 worker 的原始结果值。
 
         Args:
-            capability: 能力名，如 environment、script、verifier。
+            capability: 能力名，如 environment、script、verifier、advisor。
             method: 能力方法名。
             args: 方法参数，JSON 可序列化。
             ctx: 本次运行上下文。
@@ -99,6 +99,17 @@ class WorkerChannel:
         """
         self._session.ensure_started()
         return self._exchange.call(capability, method, args, ctx)
+
+    def call_with_timeout(
+        self,
+        capability_method: tuple[str, str],
+        args: Mapping[str, Any],
+        ctx: RunContext,
+        timeout_seconds: float | None,
+    ) -> object:
+        """带单次超时覆盖的调用入口：覆盖与通道上限取较小者（Advisor 单次超时用）。"""
+        self._session.ensure_started()
+        return self._exchange.call_with_timeout(capability_method, args, ctx, timeout_seconds)
 
     def close(self) -> None:
         """发送 shutdown 并结束进程树；已退出的通道重复关闭无副作用。"""
