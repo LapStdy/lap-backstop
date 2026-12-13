@@ -9,7 +9,7 @@
   --container: 1440px; --gutter: 64px; --gap-columns: 32px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
 
-  /* brand · C 混合（青柠为体、等高线+白膜+切角为点缀）— 浅色主题默认 */
+  /* 工业黄主题（C 混合）：可读骨架为体，等高线、白膜、斜切角为签名点缀；浅色为默认主题 */
   --color-paper: #F5F6F8; --color-paper-2: #FFFFFF; --color-paper-3: #ECEEF1;
   --color-ink: #1A1A1A; --color-ink-2: #5C5E57; --color-muted: #6A6C64;
   --color-rule: color-mix(in oklab, var(--color-ink) 10%, transparent);
