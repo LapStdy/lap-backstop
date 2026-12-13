@@ -20,7 +20,7 @@
 的取值逐字相同（`run.created.schema.json`）。每份含 `$schema`
 （`https://json-schema.org/draft/2020-12/schema`）、`title`、`type: "object"`、
 `additionalProperties: false` 与 `properties`；`properties` 的键集等于该事件在运行时写点
-里真正写出的键集并集——写点才是运行时事实，载荷 TypedDict 只是同一字段集的声明。
+里真正写出的键集并集——写点才是运行时事实；载荷 TypedDict 是客户端侧声明，字段以写点键集为准。
 
 ## 事件键集的两类对账依据
 
