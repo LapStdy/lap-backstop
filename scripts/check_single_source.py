@@ -2,7 +2,9 @@
 # -*- coding: utf-8 -*-
 """受管事实的单一真源检查器：同一事实全仓只允许一个数字，其余出现必须与真源一致。
 
-白名单是 TOML 文件（``--facts``），真源由每条目的 ``value_source = "<文件>:<键>"``
+扫描范围是仓库根下的全部 Markdown（``.md``），按目录名跳过归档、隐藏工具目录与
+两处真源目录；``--docs-dir`` 只决定真源的缺省位置，不改变扫描范围。白名单是 TOML
+文件（``--facts``），真源由每条目的 ``value_source = "<文件>:<键>"``
 指定。抓的是「已经漂移过或一改就要同步多处」的数字，不是所有数字——白名单超过
 10 条就会变成误报机器，那时该删条目而不是加豁免。
 
@@ -32,7 +34,16 @@ DEFAULT_ROOT = "."
 DEFAULT_DOCS = "docs"
 DEFAULT_FACTS_NAME = "guarded_facts.toml"
 SKIP_PARTS = frozenset(
-    {".git", ".agents", ".dsh-memory", ".dsh-pilot", "node_modules", "archive"}
+    {
+        ".git",
+        ".agents",
+        ".dsh-memory",
+        ".dsh-pilot",
+        ".research",
+        ".trae",
+        "node_modules",
+        "archive",
+    }
 )
 FENCE = re.compile(r"^\s*(?:```|~~~)")
 MAX_FACTS = 10
@@ -147,7 +158,7 @@ def exempt(path: Path, scope: Scope) -> bool:
 
 
 def markdown_files(scope: Scope) -> list[Path]:
-    """列出需要核对的 Markdown：跳过归档、隐藏目录与真源目录。"""
+    """列出需要核对的 Markdown：仓库根下全部 .md，跳过归档、隐藏工具目录与真源目录。"""
     found: list[Path] = []
     for path in sorted(scope.root.rglob("*.md")):
         parts = set(path.relative_to(scope.root).parts)

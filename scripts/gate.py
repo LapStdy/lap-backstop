@@ -235,6 +235,8 @@ def describe(plan: Plan) -> str:
     lines = [f"门禁模式：{plan.mode}（{plan.reason}）"]
     if plan.skipped:
         lines.append("跳过：" + "、".join(plan.skipped))
+    if plan.mode == STATIC_MODE:
+        lines.append("--static 只跑静态轴，不能替代 --full 的交付判据")
     if plan.mode not in (FULL_MODE, STATIC_MODE):
         lines.append("分档模式只用于中途迭代；交付与推送前跑 python scripts/gate.py --full")
     return "\n".join(lines)

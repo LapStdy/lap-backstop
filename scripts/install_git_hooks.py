@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 HOOK_NAME = "pre-commit"
-USAGE = """用法：python scripts/install_git_hooks.py [--root <仓库根>]
+USAGE = """用法：python scripts/install_git_hooks.py [--root <仓库根> | --root=<仓库根>]
 
 把 pre-commit 钩子装进目标仓库的 hooks 目录；目标根必须是本脚本所在仓库
 （含 pyproject.toml）；已有内容不同的旧钩子先备份为 .bak。"""
@@ -113,19 +113,47 @@ def resolve_repo_root(candidate: Path) -> Path | None:
     return None
 
 
+def parse_root_argument(arguments: list[str]) -> Path | None:
+    """解析 ``--root`` 的两种写法；不认识的参数直接报错，避免静默装到默认仓库根。
+
+    Raises:
+        ValueError: 出现未知参数、多余位置参数或 --root 缺值。
+    """
+    root: Path | None = None
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--root":
+            if index + 1 >= len(arguments):
+                raise ValueError("--root 需要一个仓库根路径")
+            root = Path(arguments[index + 1])
+            index += 2
+            continue
+        if argument.startswith("--root="):
+            value = argument[len("--root=") :]
+            if not value:
+                raise ValueError("--root 需要一个仓库根路径")
+            root = Path(value)
+            index += 1
+            continue
+        raise ValueError(f"不认识的参数 {argument}")
+    return root
+
+
 def main(argv: list[str] | None = None) -> int:
     """安装到本仓库，或显式 --root 指定的本仓库根；``--help`` 只打印用法。"""
     arguments = list(sys.argv[1:] if argv is None else argv)
     if any(flag in arguments for flag in ("-h", "--help")):
         print(USAGE)
         return 0
+    try:
+        candidate = parse_root_argument(arguments)
+    except ValueError as error:
+        print(f"拒绝安装：{error}", file=sys.stderr)
+        return 2
     root = ROOT
-    if "--root" in arguments:
-        index = arguments.index("--root")
-        if index + 1 >= len(arguments):
-            print("拒绝安装：--root 需要一个仓库根路径", file=sys.stderr)
-            return 2
-        resolved = resolve_repo_root(Path(arguments[index + 1]))
+    if candidate is not None:
+        resolved = resolve_repo_root(candidate)
         if resolved is None:
             return 2
         root = resolved

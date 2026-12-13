@@ -19,6 +19,7 @@ logs/
 # 临时与本地
 .tmp/
 .research/
+.trae/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

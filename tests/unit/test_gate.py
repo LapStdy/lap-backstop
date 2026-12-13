@@ -47,8 +47,12 @@ ARTIFACT_CHECK = [sys.executable, "scripts/check_artifacts.py", "."]
 
 
 def test_commands_one_per_axis() -> None:
-    """命令条数与顺序都由 AXES 决定，不另抄一份清单。"""
+    """命令条数与顺序都由 AXES 决定，不另抄一份清单。
+
+    轴名重复时命令条数仍对得上，故同时钉住名称唯一。
+    """
     assert len(gate.commands()) == len(gate.AXES)
+    assert len({axis.name for axis in gate.AXES}) == len(gate.AXES)
 
 
 def _static_axis_commands() -> list[list[str]]:
