@@ -33,6 +33,34 @@ Copyright (C) 2026 LapStdy
    - 核心只依赖 Python 3.12+ 标准库，无第三方运行时依赖。
    - 可选 extra `maa-vision` 引入 `numpy`（BSD-3-Clause）与 `opencv-python-headless`（Python 包 MIT，OpenCV 本体 Apache-2.0），仅在安装该 extra 时生效。
 
+4. Chakra Petch（字体）
+   - 仓库：<https://github.com/google/fonts/tree/main/ofl/chakrapetch>
+   - 许可：SIL Open Font License 1.1；全文见 <https://github.com/google/fonts/blob/main/ofl/chakrapetch/OFL.txt>，版权归 The Chakra Petch Project Authors。
+   - 版本：未固定版本（Google Fonts 联网加载，引用不带版本号）。
+   - 引用方式：前端风格对照件 `docs/frontend/prototype/style-comparator.html` 通过 Google Fonts CSS 联网加载，用作界面标题字体；仓库不含字体文件副本。
+   - 义务：随发布件打包字体文件时，随附 OFL 1.1 全文与版权声明；不得单独售卖字体。
+
+5. Share Tech Mono（字体）
+   - 仓库：<https://github.com/google/fonts/tree/main/ofl/sharetechmono>
+   - 许可：SIL Open Font License 1.1；全文见 <https://github.com/google/fonts/blob/main/ofl/sharetechmono/OFL.txt>，版权归 Carrois Type Design 与 Ralph du Carrois。
+   - 版本：未固定版本（Google Fonts 联网加载，引用不带版本号）。
+   - 引用方式：同一页面的等宽字体，通过 Google Fonts CSS 联网加载；仓库不含字体文件副本。
+   - 义务：随发布件打包字体文件时，随附 OFL 1.1 全文与版权声明；不得单独售卖字体。
+
+6. d3-array
+   - 仓库：<https://github.com/d3/d3-array>
+   - 许可：ISC；全文见 <https://github.com/d3/d3-array/blob/main/LICENSE>，版权归 Mike Bostock。
+   - 版本：未固定版本（CDN 加载 `d3-array@3`，核对时解析为 3.2.5）。
+   - 引用方式：前端风格对照件经 jsdelivr 联网加载 <https://cdn.jsdelivr.net/npm/d3-array@3>，用于等高线网格的数值统计；仓库不含源码副本。
+   - 义务：随发布件分发该库时，保留版权声明与 ISC 许可文本。
+
+7. d3-contour
+   - 仓库：<https://github.com/d3/d3-contour>
+   - 许可：ISC；全文见 <https://github.com/d3/d3-contour/blob/main/LICENSE>，版权归 Mike Bostock。
+   - 版本：未固定版本（CDN 加载 `d3-contour@4`，核对时解析为 4.0.3）。
+   - 引用方式：同一页面经 jsdelivr 联网加载 <https://cdn.jsdelivr.net/npm/d3-contour@4>，用于生成等高线路径；仓库不含源码副本。
+   - 义务：随发布件分发该库时，保留版权声明与 ISC 许可文本。
+
 ## 三、程序图标
 
 文件：`assets/icon/app-icon.png`（PNG，1449×1449）。

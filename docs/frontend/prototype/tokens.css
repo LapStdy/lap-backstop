@@ -1,6 +1,6 @@
-/* Hallmark · theme: brand · redesign: full · tokens · v2.0.0 */
+/* 风格对照件样式：颜色、字阶、间距与时长变量 */
 :root {
-  /* scale (Hallmark shared) */
+  /* 间距与字阶 */
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
   --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
@@ -18,7 +18,7 @@
   --color-success: var(--color-accent); --color-run: #F08C00; --color-run-ink: #2A1600;
   --color-error: #A62E08; --color-on-solid: #FFFFFF; --color-idle: #6E7069; --color-idle-ink: #F5F6F8;
   --color-link: #0A8CC2;
-  /* 对照器强调色样本（仅这两处演示色，提为 token 以免字面量散落到选择器） */
+  /* 对照器强调色样本：演示用两处强调色 */
   --sw-amber: #FFEA00; --sw-lime: #C6E84F;
   /* 深色头部/浮层 */
   --color-head: #2B2D31; --color-head-ink: #F2F2EE; --color-head-2: color-mix(in oklab, var(--color-head-ink) 8%, transparent);

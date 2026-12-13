@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="前端风格对照器：在真实等高线、白膜、斜切角与青柠强调色之间，选出运维台要用的那一套。">
+<meta name="description" content="前端风格对照器：工业黄主题在真实等高线、白膜与斜切角上的并排视觉对照。">
 <title>前端风格对照器 · lap-backstop</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,13 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/d3-array@3"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-contour@4"></script>
 <style>
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
- * paper: light · accent: chromatic-chartreuse · display: display-condensed · body: system sans
- * nav: kept (对照器控制条) · signature: d3-contour 真等高线场 + 青柠 HUD，深色头部浮于其上 · states: focus-visible / active / disabled / selected
- * axes: light/display-condensed/chromatic · posture: utilitarian HUD · contrast: pass · v2.0.0
- * Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V3 · weakest: R 窄屏只演示 420px 单列，桌面版式留待施工时定；已在此约束下把三档方向都排清楚
- * Hallmark · waive 29 磨砂白膜 · 白膜是用户钦定的品牌签名，仅保留在底部 Dock 与深色头部，正文卡为实心
- * Hallmark · waive 64 mono · 等宽仅用于真实代码/编号/时间戳/图表数据，状态标签改用正文声 */
+/* 风格对照件：主题变体的并排视觉对照 */
 @import url("./tokens.css");
 @import url("./base.css");
 
@@ -354,7 +348,7 @@ body.film-all .dock, body.film-part .dock { background: var(--color-film); backd
     svg.innerHTML=out;
   })();
 
-  /* ===== 开关逻辑（wiring 保持） ===== */
+  /* ===== 对照件交互开关 ===== */
   const presets={
     A:{accent:'#FFEA00',shape:'cut',contour:'full',film:'all',theme:'light',link:1},
     B:{accent:'#C6E84F',shape:'round',contour:'none',film:'none',theme:'light',link:1},

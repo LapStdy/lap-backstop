@@ -3,9 +3,9 @@
   "name": "lap-backstop-frontend",
   "version": "3.0.0-draft",
   "meta": {
-    "direction": "C 混合 · 工业黄（用户 2026-12-09 拍定）",
+    "direction": "C 混合 · 工业黄主题",
     "skeleton": "终末地/森空岛可读骨架为体；等高线+白膜+斜切角降为签名点缀",
-    "source": "由 style-comparator.html + tokens.css（Hallmark 重绘版）实测值冻结",
+    "source": "取值与 docs/frontend/prototype 的样式对照件一致",
     "consumers": ["web/桌面 React -> CSS 变量", "android Compose -> MaterialTheme/Color 生成"],
     "state_enums": "环境/运行/阶段/结论 枚举取自 docs/09 与 docs/03，非臆造"
   },
@@ -45,7 +45,7 @@
       },
       "muted": {
         "$value": { "default": "#6A6C64", "dark": "#96978F" },
-        "comment": "次要/说明；已按像素对比度门从 #8A8C84 加深到 #6A6C64（≥4.5:1）"
+        "comment": "次要/说明；对比度 ≥4.5:1"
       },
       "rule": {
         "$value": { "default": "rgba(26,26,26,0.10)", "dark": "rgba(242,242,238,0.14)" },
@@ -89,7 +89,7 @@
     "cutSmall": { "$value": "10px", "comment": "主操作钮切角" }
   },
   "surface": {
-    "$comment": "白膜（frosted）与等高线（contour）——用户钦定的两样，scoped 使用",
+    "$comment": "白膜（frosted）与等高线（contour）——签名表面，作用域限定使用",
     "film": {
       "fill": { "$value": { "default": "rgba(255,255,255,0.72)", "dark": "rgba(242,242,238,0.07)" } },
       "blur": { "$value": "12px" },
@@ -117,7 +117,7 @@
       "lg": { "$value": "1.2rem" }, "xl": { "$value": "1.44rem" }, "2xl": { "$value": "1.728rem" }, "3xl": { "$value": "2.074rem" }
     },
     "numeric": { "tabular": { "$value": true, "comment": "统计数字/表格数字用 tabular-nums" } },
-    "rule": { "labelsSentenceCase": { "$value": true, "comment": "标签/眉标句子大小写、不加字距（Hallmark floor，去 AI 味）" } }
+    "rule": { "labelsSentenceCase": { "$value": true, "comment": "标签/眉标句子大小写、不加字距" } }
   },
   "motion": {
     "$type": "duration",
@@ -129,7 +129,7 @@
       "inOut": { "$value": [0.65, 0, 0.35, 1] }
     },
     "signature": {
-      "$comment": "机能动效词汇（施工期用 View Transitions / 滚动驱动等原生实现）",
+      "$comment": "机能动效词汇（用 View Transitions / 滚动驱动等原生实现）",
       "hardCut": { "$value": "steps/linear，非 ease 弹入" },
       "scanline": { "$value": "顶部 accent 扫描线" },
       "odometer": { "$value": "数字翻滚（tabular）" },
