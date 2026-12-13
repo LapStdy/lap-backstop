@@ -1,27 +1,34 @@
-"""契约规格检查器用例：真件通过、各类差异逐条判红、操作集与参数名对账。
+"""契约规格检查器用例：真件通过、路由侧与事件侧的差异逐条判红。
 
 检查器把 `contracts/spec/openapi.yaml` 与 `core/api/app.py` 的 `ROUTES` 逐条比对，
-门禁的「契约规格对账」轴跑同一条命令。本文件覆盖五组判定：仓内真件退出 0；
-删一条路由、加一条不存在路由、改错方法、改错路径参数名、复制 operationId 五类假件
-各自退出 1 并打印对得上的差异行；同形态不同参数名的假项无论排在真项之前还是之后
-都判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判 1；规格缺失退出 2。
-假件一律从真件复制后写进 ``tmp_path``，仓内规格不被触碰；比对逻辑用真检查器跑，
-不替身掉。
+并把 `contracts/spec/events/` 的事件 JSON-Schema 与 `contracts/events.py` 的
+`EventType`、载荷类型对账；门禁的「契约规格对账」轴跑同一条命令。路由侧覆盖：仓内真件
+退出 0；删一条路由、加一条不存在路由、改错方法、改错路径参数名、复制 operationId 五类
+假件各自退出 1 并打印对得上的差异行；同形态不同参数名的假项无论排在真项之前还是之后都
+判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判 1；规格缺失退出 2。事件侧
+覆盖：仓内 33 份 schema 与枚举、载荷注解键集逐条相等；缺 schema、多 schema、缺属性、
+多属性、形状不符五类假件各自退出 1 并点名事件名；事件名解析不到载荷类型退出 2。
+假件一律从真件复制后写进 ``tmp_path``，仓内规格与 schema 不被触碰；比对逻辑用真检查器
+跑，不替身掉。
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from contracts import events as real_events
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "check_contract_spec.py"
 _SPEC_PATH = _REPO_ROOT / "contracts" / "spec" / "openapi.yaml"
+_EVENTS_DIR = _REPO_ROOT / "contracts" / "spec" / "events"
 _REAL_EVIDENCE = "/api/v1/runs/{id}/evidence/{name}"
 _FAKE_EVIDENCE = "/api/v1/runs/{runId}/evidence/{name}"
 
@@ -77,6 +84,27 @@ def _run(
     spec_path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", "utf-8")
     code = check_contract_spec.main(["--spec", str(spec_path)])
     return code, capsys.readouterr().out
+
+
+def _event_dir(tmp_path: Path) -> Path:
+    """仓内事件 schema 目录的整份副本：每个用例从它出发造差异。"""
+    target = tmp_path / "events"
+    shutil.copytree(_EVENTS_DIR, target)
+    return target
+
+
+def _run_events(capsys: pytest.CaptureFixture[str], directory: Path) -> tuple[int, str]:
+    """跑检查器的事件侧对账，返回退出码与标准输出。"""
+    code = check_contract_spec.main(["--events", str(directory)])
+    return code, capsys.readouterr().out
+
+
+def _edit_schema(directory: Path, event: str, mutate: Any) -> None:
+    """改一份假件 schema：读出文档、套用 ``mutate``、原样写回。"""
+    path = directory / f"{event}.schema.json"
+    document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    mutate(document)
+    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", "utf-8")
 
 
 def test_repo_spec_passes(capsys: pytest.CaptureFixture[str]) -> None:
@@ -230,3 +258,104 @@ def test_empty_paths_reports_missing_routes(
     assert code == 1
     assert "缺条目：GET /api/v1/health" in printed
     assert "差异 36 处" in printed
+
+
+def test_repo_event_schemas_match(capsys: pytest.CaptureFixture[str]) -> None:
+    """仓内 33 份 schema：事件集与枚举相等，属性集与载荷注解键集逐条相等，退出 0。"""
+    schemas = check_contract_spec.load_events(_EVENTS_DIR)
+    names = {event.value for event in check_contract_spec.EVENTS.EventType}
+
+    assert check_contract_spec.main([]) == 0
+    assert "事件 schema 33 份" in capsys.readouterr().out
+    assert len(schemas) == 33
+    assert set(schemas) == names
+    for event in sorted(names):
+        assert set(schemas[event]["properties"]) == set(check_contract_spec.payload_keys(event))
+
+
+def test_missing_event_schema_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """删掉一份 schema：退出 1，并点名缺的事件名。"""
+    directory = _event_dir(tmp_path)
+    (directory / "run.created.schema.json").unlink()
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "缺事件：run.created" in printed
+
+
+def test_extra_event_schema_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """多一份枚举里没有的事件 schema：退出 1，并点名多的事件名。"""
+    directory = _event_dir(tmp_path)
+    shutil.copy(directory / "heartbeat.schema.json", directory / "ghost.event.schema.json")
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "多事件：ghost.event" in printed
+
+
+def test_event_property_missing_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """删一个属性：退出 1，并点名事件与属性。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", lambda doc: doc["properties"].pop("template_id"))
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "缺属性：run.created —— template_id" in printed
+
+
+def test_event_property_extra_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """加一个载荷类型里没有的属性：退出 1，并点名事件与属性。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(
+        directory,
+        "run.created",
+        lambda doc: doc["properties"].update({"shadow": {"type": "string"}}),
+    )
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "多属性：run.created —— shadow" in printed
+
+
+def test_event_schema_shape_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """去掉 additionalProperties: false：退出 1，并点名事件与形状项。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", lambda doc: doc.pop("additionalProperties"))
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "形状不符：run.created —— additionalProperties" in printed
+
+
+def test_event_naming_convention_unresolved(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """事件名按命名约定解析不到载荷类型：退出 2，与「有差异」的 1 分开。"""
+
+    class _Event:
+        def __init__(self, value: str) -> None:
+            self.value = value
+
+    class _Events:
+        """事件枚举多一个幽灵事件、载荷类型仍取真模块的假模块。"""
+
+        EventType = [_Event(item.value) for item in real_events.EventType] + [_Event("ghost.event")]
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(real_events, name)
+
+    directory = _event_dir(tmp_path)
+    shutil.copy(directory / "heartbeat.schema.json", directory / "ghost.event.schema.json")
+    monkeypatch.setattr(check_contract_spec, "EVENTS", _Events())
+
+    code = check_contract_spec.main(["--events", str(directory)])
+
+    assert code == 2
+    assert "GhostEventPayload" in capsys.readouterr().err

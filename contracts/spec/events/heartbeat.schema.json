@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "heartbeat 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "ts": { "type": "string" }
+  }
+}

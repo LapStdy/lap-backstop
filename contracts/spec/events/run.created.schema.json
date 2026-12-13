@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run.created 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": { "type": "string" },
+    "template_id": { "type": "string" },
+    "schedule_id": { "type": ["string", "null"] },
+    "scheduled_at": { "type": "string" },
+    "merged_scheduled_ats": { "type": "array", "items": { "type": "string" } }
+  }
+}

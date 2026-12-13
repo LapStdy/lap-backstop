@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "core.event 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "event": { "type": "string" },
+    "detail": { "type": "string" }
+  }
+}
