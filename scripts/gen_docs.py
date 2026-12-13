@@ -339,24 +339,35 @@ def write_all(contents: dict[str, str]) -> None:
 
 
 def _print_diff(name: str, disk: str, generated: str) -> None:
-    """打印一个生成物的磁盘内容与重算内容的 unified diff。"""
-    diff = difflib.unified_diff(
-        disk.splitlines(),
-        generated.splitlines(),
-        fromfile=f"docs/_generated/{name}（磁盘）",
-        tofile=f"docs/_generated/{name}（重算）",
-        lineterm="",
+    """打印一个生成物的磁盘内容与重算内容的 unified diff。
+
+    两个文本逐行相同、只是行尾等不可见字节不同时 diff 为空，改报字节差异位置。
+    """
+    diff = list(
+        difflib.unified_diff(
+            disk.splitlines(),
+            generated.splitlines(),
+            fromfile=f"docs/_generated/{name}（磁盘）",
+            tofile=f"docs/_generated/{name}（重算）",
+            lineterm="",
+        )
     )
+    if not diff:
+        print(f"字节不同：docs/_generated/{name} 差在行尾等不可见字节")
+        return
     for line in diff:
         print(line)
 
 
 def compare_disk(contents: dict[str, str]) -> bool:
-    """重算内容与磁盘逐个比对；全部一致返回 True，否则逐行打印差异文件。"""
+    """重算内容与磁盘按原始字节比对；全部一致返回 True，否则逐行打印差异文件。
+
+    读原始字节而不是 ``read_text``：后者会把 CRLF 归一成 LF，只改行尾的手改就漏判。
+    """
     consistent = True
     for name in sorted(contents):
         path = OUT_DIR / name
-        disk = path.read_text(encoding="utf-8") if path.exists() else None
+        disk = path.read_bytes().decode("utf-8") if path.exists() else None
         if disk == contents[name]:
             continue
         consistent = False
