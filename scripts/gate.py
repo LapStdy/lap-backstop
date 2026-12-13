@@ -94,6 +94,11 @@ def _axis_gen_docs_check() -> list[str]:
     return [sys.executable, "scripts/gen_docs.py", "--check"]
 
 
+def _axis_gen_tokens_check() -> list[str]:
+    """令牌对账轴：CSS 自定义属性与 Compose 主题两件产物必须等于真源的重算结果。"""
+    return [sys.executable, "scripts/gen_tokens.py", "--check"]
+
+
 def _axis_doc_links() -> list[str]:
     """文档链接轴：相对链接目标必须存在，篇号式链接文本必须与目标篇首同号。"""
     return [sys.executable, "scripts/check_doc_links.py"]
@@ -153,6 +158,7 @@ AXES: tuple[Axis, ...] = (
     Axis("lint-imports", _lint_imports_command),
     Axis("契约检查", _axis_contracts, in_docs=True),
     Axis("生成物一致性", _axis_gen_docs_check, in_docs=True),
+    Axis("令牌对账", _axis_gen_tokens_check, in_docs=True),
     Axis("文档链接", _axis_doc_links, in_docs=True),
     Axis("结构上限", _axis_structure),
     Axis("项目结构", _axis_project_structure, in_docs=True),

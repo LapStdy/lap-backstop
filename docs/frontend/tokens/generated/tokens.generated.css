@@ -1,0 +1,114 @@
+/* 生成物，勿手改：python scripts/gen_tokens.py 重算覆盖本文件。 */
+/* 源文件：docs/frontend/tokens/brand.tokens.json */
+/* 源内容 sha256：46fa86cf2d27173655588ae0ebf0feaa5bb9bfc992c1e858e2d7fba2f7be8744 */
+
+/* 浅色为默认；系统偏好深色时下列同名变量被覆盖。 */
+:root {
+  /* color */
+  --color-amber: #FFEA00;
+  --color-carbon: #1A1A1A;
+  --color-data-blue: #0A8CC2;
+  --color-error-red: #A62E08;
+  --color-graphite: #2B2D31;
+  --color-lime: #C6E84F;
+  --color-near-black: #121316;
+  --color-panel-dark: #1E2024;
+  --color-paper-light: #F5F6F8;
+  --color-run-orange: #F08C00;
+  --color-white: #FFFFFF;
+  --color-accent: #FFEA00;
+  --color-accent-ink: #1A1A1A;
+  --color-focus: #1A1A1A;
+  --color-ink: #1A1A1A;
+  --color-ink-2: #5C5E57;
+  --color-link: #0A8CC2;
+  --color-muted: #6A6C64;
+  --color-paper: #F5F6F8;
+  --color-rule: rgba(26,26,26,0.10);
+  --color-paper-2: #FFFFFF;
+  --color-paper-3: #ECEEF1;
+  --color-run: #F08C00;
+  --color-run-ink: #2A1600;
+  --color-cancelled: #6E7069;
+  --color-cancelled-ink: #F5F6F8;
+  --color-degraded: #C79A00;
+  --color-degraded-ink: #1A1A1A;
+  --color-error: #A62E08;
+  --color-error-ink: #FFFFFF;
+  --color-idle: #6E7069;
+  --color-idle-ink: #F5F6F8;
+  --color-info: #0A8CC2;
+  --color-info-ink: #FFFFFF;
+  --color-success: #FFEA00;
+  --color-success-ink: #1A1A1A;
+  /* layout */
+  --container: 1440px;
+  --gutter-desktop: 64px;
+  --gutter-phone: 16px;
+  --gutter-tablet: 24px;
+  --phone-stage: 420px;
+  /* motion */
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-long: 420ms;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  /* shape */
+  --cut: 16px;
+  --cut-small: 10px;
+  --radius-card: 12px;
+  --radius-item: 8px;
+  --radius-none: 0px;
+  --radius-pill: 999px;
+  /* spacing */
+  --space-2xl: 64px;
+  --space-2xs: 4px;
+  --space-3xl: 96px;
+  --space-3xs: 2px;
+  --space-4xl: 144px;
+  --space-lg: 24px;
+  --space-md: 16px;
+  --space-sm: 12px;
+  --space-xl: 40px;
+  --space-xs: 8px;
+  /* surface */
+  --surface-contour-index-every: 5;
+  --surface-contour-line-width: 1px;
+  --surface-contour-opacity-faint: 0.13;
+  --surface-contour-opacity-full: 0.2;
+  --surface-contour-opacity-none: 0;
+  --surface-contour-stroke: #1A1A1A;
+  --surface-film-blur: 12px;
+  --surface-film-border: rgba(255,255,255,0.85);
+  --surface-film-fill: rgba(255,255,255,0.72);
+  /* typography */
+  --font-body: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Chakra Petch", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Share Tech Mono", ui-monospace, Consolas, monospace;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+  --text-lg: 1.2rem;
+  --text-md: 1rem;
+  --text-sm: 0.875rem;
+  --text-xl: 1.44rem;
+  --text-xs: 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-accent-ink: #121316;
+    --color-focus: #E9F5A8;
+    --color-ink: #F2F2EE;
+    --color-ink-2: #B7B8B0;
+    --color-link: #37B6F0;
+    --color-muted: #96978F;
+    --color-paper: #121316;
+    --color-rule: rgba(242,242,238,0.14);
+    --color-paper-2: #1E2024;
+    --color-paper-3: #191B1E;
+    --surface-contour-stroke: #F2F2EE;
+    --surface-film-border: rgba(242,242,238,0.16);
+    --surface-film-fill: rgba(242,242,238,0.07);
+  }
+}
