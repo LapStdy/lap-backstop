@@ -1,6 +1,6 @@
 """环境与插件数据访问：只读列表与详情。
 
-行由内核（插件加载器与环境服务）写入；本层只读并映射成 JSON 结构。
+行由内核在 serve 装配期按 manifest 与环境服务写入；本层只读并映射成 JSON 结构。
 """
 
 from __future__ import annotations
@@ -98,9 +98,9 @@ def config_schema(
 ) -> Mapping[str, Any] | None:
     """插件配置 schema：包内 config.schema.json 为准，缺失时回退登记行。
 
-    生产库的 plugins 表没有登记写入，包文件是常态来源；登记行只是插件不在
-    包目录时的兜底。plugin_id 不是单段目录名、包文件读不到或 JSON 损坏都按
-    缺失处理，两处都没有返回 None，调用方跳过校验、保持旧行为。
+    登记行由内核装配期按 manifest 写入，内容同样取自包内 schema 文件；包文件是
+    常态来源，登记行只是插件不在包目录时的兜底。plugin_id 不是单段目录名、包文件
+    读不到或 JSON 损坏都按缺失处理，两处都没有返回 None，调用方跳过校验、保持旧行为。
     """
     package = _package_schema(plugins_root, plugin_id)
     if package is not None:
