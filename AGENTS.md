@@ -68,7 +68,7 @@
 2. 结构：规模上限（函数 50 行、参数 4 个、类 300 行、模块 500 行）由 `python scripts/check_structure.py . --allow structure-allow.txt` 机械检查，函数行数含装饰器行；允许清单是仓库根 `structure-allow.txt`，只缩不涨，新增条目先在状态页技术债一节记账。项目结构白名单由第二条结构轴 `python scripts/check_project_structure.py .` 机械检查：顶层目录与根文件、ADR 命名与编号、`scripts/` 平铺，跳过表与 ADR 0018 的例外见该脚本。
 3. 交付物：`python scripts/check_artifacts.py .`；WARN 不阻断，但交付前同样清零；确属误报在该行加 `artifact-check: ignore`。
 4. 回复正文报两行：`门禁：PASS（N 条轴，模式 X）` 与 `交付物检查：PASS（N 个文件）`。交付与推送前另跑 `python scripts/gate.py --full` 并报它的结论，分档绿灯不能替代全量。
-5. 跑门禁前关掉 MuMu 与游戏，实例开着会把 pytest 顶到单条 900 秒上限；`--full` 在本机空闲窗口实测约 4 分钟（pytest 168–222 秒 / 2,123 例，分档纯文档约 3 秒），全量放后台跑，只读一行状态文件。跑之前把 `TMP`/`TEMP` 指到仓外：本机默认临时目录在 `D:\lap-work`（本身是 git 仓），指进去会让整包 pytest 慢到三倍以上，并让 `scripts/install_git_hooks.py` 的用例误判仓库根、把 git hook 装到错的位置。日志 30 秒不写且 python 进程 CPU 近零即判假死，清进程后重跑。
+5. 跑门禁前关掉 MuMu 与游戏，实例开着会把 pytest 顶到单条 900 秒上限；`--full` 的实测耗时与用例数见 `docs/evidence/baselines.toml` 与证据区，全量放后台跑，只读一行状态文件。跑之前把 `TMP`/`TEMP` 指到仓外：本机默认临时目录在 `D:\lap-work`（本身是 git 仓），指进去会让整包 pytest 慢到三倍以上，并让 `scripts/install_git_hooks.py` 的用例误判仓库根、把 git hook 装到错的位置。日志 30 秒不写且 python 进程 CPU 近零即判假死，清进程后重跑。
 6. 证伪证据：新增或修改的行为，交付时必须给出同一输入的「修复前失败输出 + 修复后通过输出」。只有绿、没有红的交付按未验证处理，不算完成。
 7. 测试可重复性：假件注入、断言不变量、禁止逐字节比对含时间的产物，细则见 `rules/testing.md`。
 8. 独立攻击：合并前必须有一次由**非实现者**执行的只读攻击，findings 逐条闭环——修掉、记进 `DEBT.md`、或驳回并写明理由。**ZCode 卡一律在 ZCode 里新派一张只读攻击卡**（新任务、独立会话，只读不改、不合并），不在实现卡里自审了事；**DSH 会话的改动由只读子智能体独立攻击**（同一模型、信息隔离），主控本人自审不算。自审与独立攻击不可互相替代。
@@ -112,7 +112,7 @@
 - 规范与技能的唯一源是 GitHub `LapStdy/lap-skills-rules`；本机技能装在 `~/.dsh/skills/`，从仓库安装，不手工改安装副本。
 - 安装或挪动技能后核对 `~/.dsh/skills`（启用）与 `~/.dsh/skills-disabled`（停用）；会话技能目录里缺的技能，先查是不是被停用了，不假设它不存在。
 - 写技能、安装技能或调整项目结构前，先读仓库 `rules/skills.md` 与 `rules/project-structure.md`。
-- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与十一条轴，不用模板替换。
+- 装载与漂移自检：规范库的本地克隆在 `D:\lap-function-quality`；`python <库>/tools/bootstrap.py . --check` 核对六个检查器与 AGENTS.md 规矩段，`python <库>/tools/install_skills.py --check` 核对 core 技能。`scripts/gate.py` 与库骨架的漂移属预期：本仓门禁保留自动选轴与全部轴，不用模板替换。
 
 ## 收尾自检（每次交付文件后、回复之前）
 
