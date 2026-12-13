@@ -1,7 +1,7 @@
 """插件登记仓储：把 manifest 元数据写进 plugins 表。
 
 配置列 config 与 config_revision 由迁移给默认值，登记只写 manifest 元数据；
-已存在的行原样保留，重复登记不覆盖配置、修订号与首次登记时刻。
+行已存在时按本次 manifest 刷新元数据列，配置、修订号、启用状态与首次登记时刻保留。
 """
 
 from __future__ import annotations
@@ -37,7 +37,10 @@ class PluginManifestRepository:
         self._connection = connection
 
     def register(self, row: PluginManifestRow, *, at: datetime) -> None:
-        """登记插件；行已存在时不做任何改动。
+        """登记插件；行已存在时按本次 manifest 刷新元数据列，配置与首次登记时刻保留。
+
+        升级后的版本与包内 schema 由重新装配带回登记行；config、config_revision、
+        enabled 与 installed_at 不属于 manifest 元数据，冲突时不覆盖。
 
         Raises:
             sqlite3.Error: 写库失败，由调用方决定启动是否继续。
@@ -46,7 +49,14 @@ class PluginManifestRepository:
             "INSERT INTO plugins (id, name, version, api_version, capabilities, config_schema, "
             "error_map, requirements, enabled, installed_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) "
-            "ON CONFLICT (id) DO NOTHING",
+            "ON CONFLICT (id) DO UPDATE SET "
+            "name = excluded.name, "
+            "version = excluded.version, "
+            "api_version = excluded.api_version, "
+            "capabilities = excluded.capabilities, "
+            "config_schema = excluded.config_schema, "
+            "error_map = excluded.error_map, "
+            "requirements = excluded.requirements",
             (
                 row.id,
                 row.name,

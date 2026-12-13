@@ -1,6 +1,6 @@
 """环境与插件数据访问：只读列表与详情。
 
-行由内核（插件加载器与环境服务）写入；本层只读并映射成 JSON 结构。
+行由内核在 serve 装配期按 manifest 与环境服务写入；本层只读并映射成 JSON 结构。
 """
 
 from __future__ import annotations

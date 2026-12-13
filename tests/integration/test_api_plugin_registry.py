@@ -26,6 +26,16 @@ PLUGIN_ID = "fake"
 UNKNOWN_ID = "missing"
 # installed_at 取固定哨兵：重复装配覆写它与配置，都会在整行比对里暴露。
 SENTINEL_INSTALLED_AT = "2020-01-01T00:00:00+00:00"
+# 升级后的插件版本与 error_map：都取自包内 manifest，登记行原样落库。
+UPGRADED_VERSION = "2.0.0"
+ERROR_MAP = {
+    "E_PLUGIN_CRASH": {
+        "category": "script",
+        "retryable": True,
+        "recovery": "restart_script",
+        "message": "插件进程异常退出",
+    }
+}
 
 Visitor = Callable[[str, int], None]
 
@@ -87,6 +97,40 @@ def set_installed_at(data_root: Path, value: str) -> None:
     connection = open_database(data_root / "backstop.sqlite")
     try:
         connection.execute("UPDATE plugins SET installed_at = ?", (value,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def write_manifest(plugins_root: Path, manifest: dict[str, Any]) -> None:
+    (plugins_root / PLUGIN_ID / "plugin.json").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def upgrade_fake_plugin(plugins_root: Path) -> dict[str, Any]:
+    """把临时插件包升到 2.0.0：manifest 版本与包内 schema 一起换新，返回新 schema。"""
+    manifest = manifest_of(plugins_root)
+    manifest["version"] = UPGRADED_VERSION
+    write_manifest(plugins_root, manifest)
+    schema = package_schema(plugins_root)
+    schema["properties"]["upgraded_field"] = {"type": "boolean", "default": True}
+    (plugins_root / PLUGIN_ID / "config.schema.json").write_text(
+        json.dumps(schema), encoding="utf-8"
+    )
+    return schema
+
+
+def seed_disabled_row(data_root: Path) -> None:
+    """种一条已停用的登记行：装配既不能删掉它，也不能把 enabled 改回 1。"""
+    connection = open_database(data_root / "backstop.sqlite")
+    try:
+        connection.execute(
+            "INSERT INTO plugins (id, name, version, api_version, capabilities, config_schema, "
+            "error_map, requirements, enabled, installed_at) "
+            "VALUES (?, '停用插件', '0.9.0', 1, '[]', '{}', '{}', '{}', 0, ?)",
+            (PLUGIN_ID, SENTINEL_INSTALLED_AT),
+        )
         connection.commit()
     finally:
         connection.close()
@@ -189,3 +233,61 @@ def test_unknown_plugin_still_404(tmp_path: Path) -> None:
     assert seen["config"][1]["error"]["code"] == "E_NOT_FOUND"
     assert seen["schema"][0] == 404
     assert seen["schema"][1]["error"]["code"] == "E_NOT_FOUND"
+
+
+def test_upgrade_refreshes_manifest_columns(tmp_path: Path) -> None:
+    plugins_root = copy_fake_plugin(tmp_path)
+    data_root = tmp_path / "data"
+    configure(data_root, {TOKEN_KEY: TOKEN, "api.host": "127.0.0.1", "api.port": 0})
+    seen: dict[str, tuple[int, dict[str, Any]]] = {}
+
+    def save(host: str, port: int) -> None:
+        base = f"http://{host}:{port}/api/v1/plugins/{PLUGIN_ID}/config"
+        assert http_json("PUT", base, {"scenario": "slow"}) == (
+            200,
+            {"config": {"scenario": "slow"}, "revision": 1},
+        )
+
+    assert serve_once(data_root, plugins_root, save) == 0
+    set_installed_at(data_root, SENTINEL_INSTALLED_AT)
+    upgraded_schema = upgrade_fake_plugin(plugins_root)
+
+    def read_schema(host: str, port: int) -> None:
+        url = f"http://{host}:{port}/api/v1/plugins/{PLUGIN_ID}/schema"
+        seen["schema"] = http_json("GET", url)
+
+    assert serve_once(data_root, plugins_root, read_schema) == 0
+
+    row = plugin_rows(data_root)[0]
+    assert row["version"] == UPGRADED_VERSION
+    assert json.loads(str(row["config_schema"])) == upgraded_schema
+    assert seen["schema"] == (200, {"schema": upgraded_schema})
+    assert (row["config"], row["config_revision"]) == ('{"scenario": "slow"}', 1)
+    assert row["installed_at"] == SENTINEL_INSTALLED_AT
+
+
+def test_assembly_keeps_disabled_row(tmp_path: Path) -> None:
+    plugins_root = copy_fake_plugin(tmp_path)
+    data_root = tmp_path / "data"
+    configure(data_root, {TOKEN_KEY: TOKEN, "api.host": "127.0.0.1", "api.port": 0})
+    seed_disabled_row(data_root)
+
+    assert serve_once(data_root, plugins_root) == 0
+
+    rows = plugin_rows(data_root)
+    assert [row["id"] for row in rows] == [PLUGIN_ID]
+    assert rows[0]["enabled"] == 0
+
+
+def test_assembly_registers_error_map(tmp_path: Path) -> None:
+    plugins_root = copy_fake_plugin(tmp_path)
+    manifest = manifest_of(plugins_root)
+    manifest["error_map"] = ERROR_MAP
+    write_manifest(plugins_root, manifest)
+    data_root = tmp_path / "data"
+    configure(data_root, {TOKEN_KEY: TOKEN, "api.host": "127.0.0.1", "api.port": 0})
+
+    assert serve_once(data_root, plugins_root) == 0
+
+    row = plugin_rows(data_root)[0]
+    assert json.loads(str(row["error_map"])) == ERROR_MAP
