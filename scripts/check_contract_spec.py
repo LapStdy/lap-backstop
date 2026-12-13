@@ -2,32 +2,24 @@
 # -*- coding: utf-8 -*-
 """契约规格对账：手写 openapi.yaml 与 ROUTES 逐条比对，事件 schema 与事件面逐条比对。
 
-路由的运行时真源是 ``core/api/app.py`` 的 ``API_PREFIX`` 与 ``ROUTES``；客户端侧手写
-规格 ``contracts/spec/openapi.yaml`` 是同一操作面的文档形态。两者在操作集（方法加路径）、
-路径参数名与 operationId 唯一性上逐条相等，脱节即门禁红。
+路由的运行时真源是 ``core/api/app.py`` 的 ``API_PREFIX`` 与 ``ROUTES``，客户端侧手写 ``contracts/spec/openapi.yaml`` 是同一操作面的文档形态；
+两者在操作集（方法加路径）、路径参数名与 operationId 唯一性上逐条相等，脱节即门禁红。
 
-事件的运行时真源是 ``contracts/events.py`` 的 ``EventType`` 与各载荷 TypedDict；客户端侧
+事件的运行时真源是 ``contracts/events.py`` 的 ``EventType`` 与各载荷 TypedDict，加上
+``scripts/event_spec_scan.py`` 从 ``core/``、``storage/`` 写点静态扫出的载荷键集；客户端侧
 手写 ``contracts/spec/events/<事件名>.schema.json`` 是同一事件面的文档形态。事件名集合
-双向相等，每份 schema 的 ``properties`` 键集等于对应载荷类型的注解键集，形状含
+双向相等，每份 schema 的 ``properties`` 键集等于该事件写点的键集并集——哪一侧多键、两侧
+都缺了载荷类型声明的键都判红。事件按对账依据分四类：写点对账、帧面对账（心跳只进
+SSE 帧、不落库）、无写点对账（真没有写点）、写点未解析（有写点但键集认不出）；后三类
+按载荷注解对账，四类在报告里各自计数点名，认不出的写点逐条打印，不静默丢。形状含
 ``$schema``、``title``、``type: object``、``additionalProperties: false``，任意层级不写
-``required``，属性值必须是对象（允许空对象 ``{}``，不要求写 ``type``）；事件目录只认顶层
-普通文件：子目录里的 schema 与非 ``.schema.json`` 后缀的文件不进事件面，符号链接入口判红。
+``required``，属性值必须是对象（允许空对象 ``{}``）；事件目录只认顶层普通文件：
+子目录里的 schema 与非 ``.schema.json`` 后缀的文件不进事件面，符号链接入口判红。
 
-规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads``
-读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
+规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads`` 读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
 
 差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、重复条目、
-operationId 重复、缺事件、多事件、多文件、缺属性、多属性、形状不符。退出码
-0 一致、1 有差异、2 规格缺失、结构非法或事件名解析不到载荷类型。
-
-用法：
-    python scripts/check_contract_spec.py [--spec 路径] [--events 目录]
-
-退出码：
-    0  规格与 ROUTES、事件 schema 与 EventType 一致
-    1  有差异（缺条目、多条目、方法不符、路径参数名不符、重复条目、operationId 重复、
-       缺事件、多事件、多文件、缺属性、多属性、形状不符）
-    2  规格或事件 schema 缺失、不是 JSON、结构非法，或事件名解析不到载荷类型
+operationId 重复、缺事件、多事件、多文件、缺属性、多属性、两侧缺键、形状不符、未解析写点。退出码 0 一致、1 有差异、2 规格缺失、结构非法或事件名解析不到载荷类型。
 """
 
 from __future__ import annotations
@@ -40,11 +32,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-except (AttributeError, OSError, ValueError):
-    # 无控制台或重定向到不支持重配的流时退回默认编码，不阻断检查。
-    pass
+_reconfigure = getattr(sys.stdout, "reconfigure", None)
+if _reconfigure is not None:
+    _reconfigure(encoding="utf-8", errors="replace")
 
 _ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = _ROOT / "contracts" / "spec" / "openapi.yaml"
@@ -54,20 +44,26 @@ EVENTS_LABEL = "contracts/spec/events"
 SCHEMA_SUFFIX = ".schema.json"
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 METHODS = ("get", "post", "put", "patch", "delete")
-USAGE = """用法：python scripts/check_contract_spec.py [--spec 路径] [--events 目录]
+USAGE = """用法：python scripts/check_contract_spec.py [--spec 路径] [--events 目录] [--source 目录]
 
-把手写规格 contracts/spec/openapi.yaml 的操作集、方法与路径参数名对账
-core/api/app.py 的 ROUTES，并把 contracts/spec/events/ 下每份事件 schema 的事件名与
-属性键集对账 contracts/events.py 的 EventType 与载荷类型，逐条比对并打印差异。
-默认检查仓库内的规格与事件目录；--spec、--events 指向别的路径，用于核对假件。
+把手写规格 contracts/spec/openapi.yaml 的操作集、方法与路径参数名对账 core/api/app.py 的
+ROUTES，并把 contracts/spec/events/ 下每份事件 schema 的事件名与属性键集对账该事件在源码里
+的写点键集。默认检查仓库内的规格与事件目录，写点扫 core/ 与 storage/；--spec、--events、
+--source 指向别的路径，用于核对假件。
 
 退出码：0 一致；1 有差异；2 规格或事件 schema 缺失、结构非法。"""
 
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from scripts.event_spec_scan import DECLARED, FRAME, UNRESOLVED, WRITE, ScanResult, scan  # noqa: E402
+
 from contracts import events as EVENTS  # noqa: E402
 from core.api.app import API_PREFIX, ROUTES  # noqa: E402
+
+SOURCES = (_ROOT / "core", _ROOT / "storage")
+# 写点按 EventType 成员名归并（源码里写的是 ``EventType.HOST_EVENT``），事件面用取值。
+MEMBER_OF = {item.value: getattr(item, "name", item.value) for item in EVENTS.EventType}
 
 _TEMPLATE = re.compile(r"\{([^{}/]+)\}")
 
@@ -196,9 +192,29 @@ def report(
     print(
         "改法：逐条改 "
         f"{SPEC_LABEL} 与 {EVENTS_LABEL}/，使操作集、方法与路径参数名跟 core/api/app.py 的 "
-        "ROUTES 相等、事件名与属性键集跟 contracts/events.py 的 EventType 与载荷类型相等；"
+        "ROUTES 相等、事件键集跟该事件在 core/、storage/ 写点里真正写出的键相等；"
         "规格由人手写，不从代码生成。"
     )
+
+
+def report_write_sites(categories: dict[str, str], result: ScanResult) -> None:
+    """写点分类计数与未解析写点清单；「无写点」只用于真的没有写点的事件。
+
+    四类都点名并计数：键集认不出的写点单列「写点未解析」，与真没有写点的事件一样按载荷
+    注解对账，但并成一类会把对账边界说小；PASS 时也打印，边界不靠翻源码猜。
+    """
+    groups: dict[str, list[str]] = {name: [] for name in (WRITE, FRAME, DECLARED, UNRESOLVED)}
+    for event, name in categories.items():
+        groups[name].append(event)
+    counts = "、".join(f"{name} {len(events)} 份" for name, events in groups.items())
+    print(f"写点分类：{counts}；写点 {result.sites} 处、未解析 {len(result.unresolved)} 处")
+    for name, events in groups.items():
+        if events:
+            print(f"  {name}：{'、'.join(sorted(events))}")
+    if groups[UNRESOLVED]:
+        print("  这些事件按载荷声明对账，写点侧未覆盖")
+    for site in result.unresolved:
+        print(f"  未解析写点：{site.where()} —— {site.reason}")
 
 
 def _template_params(path: str) -> tuple[str, ...]:
@@ -344,16 +360,18 @@ def load_events(directory: Path) -> dict[str, dict[str, object]]:
     return schemas
 
 
-def compare_events(schemas: dict[str, dict[str, object]]) -> list[str]:
-    """事件名集合双向对账，加每份 schema 的形状与属性键集对账；一致返回空列表。"""
+def compare_events(schemas: dict[str, dict[str, object]], result: ScanResult) -> list[str]:
+    """事件名集合双向对账，加每份 schema 的形状与键集对账；一致返回空列表。"""
     names = {event.value for event in EVENTS.EventType}
+    categories = result.categories(MEMBER_OF)
     lines = [
         f"缺事件：{event}（{EVENTS_LABEL} 里没有 schema）" for event in sorted(names - set(schemas))
     ]
     lines += [f"多事件：{event}（EventType 里没有）" for event in sorted(set(schemas) - names)]
     for event in sorted(names & set(schemas)):
+        category = categories.get(event, DECLARED)
         lines.extend(_shape_lines(event, schemas[event]))
-        lines.extend(_property_lines(event, schemas[event]))
+        lines.extend(_property_lines(event, schemas[event], result, category))
         lines.extend(_property_shape_lines(event, schemas[event]))
     return lines
 
@@ -407,14 +425,26 @@ def _shape_lines(event: str, document: dict[str, object]) -> list[str]:
     return lines + _required_lines(event, document)
 
 
-def _property_lines(event: str, document: dict[str, object]) -> list[str]:
-    """属性键集与载荷注解键集对账；``properties`` 不是对象时形状行已报，此处不重复。"""
+def _property_lines(
+    event: str, document: dict[str, object], result: ScanResult, category: str
+) -> list[str]:
+    """键集双向对账；``properties`` 不是对象时形状行已报，此处不重复。
+
+    写点事件以写点并集为准：写点有、schema 没有是「缺属性」，schema 有、写点没有是「多属性」；
+    载荷类型声明了却谁都写不出的键单列「两侧缺键」，免得声明与实现各说一套。
+    """
     properties = document.get("properties")
     if not isinstance(properties, dict):
         return []
-    expected = set(payload_keys(event))
+    declared = set(payload_keys(event))
+    expected = declared if category != WRITE else set(result.keys[MEMBER_OF[event]])
     lines = [f"缺属性：{event} —— {key}" for key in sorted(expected - set(properties))]
     lines += [f"多属性：{event} —— {key}" for key in sorted(set(properties) - expected)]
+    lines += [
+        f"两侧缺键：{event} —— {key}（载荷类型声明了，schema 与写点都没有）"
+        for key in sorted(declared - expected)
+        if category == WRITE
+    ]
     return lines
 
 
@@ -442,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--spec", type=Path, default=SPEC_PATH)
     parser.add_argument("--events", type=Path, default=EVENTS_DIR)
+    parser.add_argument("--source", type=Path, action="append")
     try:
         parsed = parser.parse_args(arguments)
     except SystemExit:
@@ -452,13 +483,15 @@ def main(argv: list[str] | None = None) -> int:
         document, repeated = load_spec(parsed.spec)
         spec = spec_entries(document)
         schemas = load_events(parsed.events)
+        result = scan(parsed.source or SOURCES)
         lines = [f"重复条目：{key}（同一层出现多次）" for key in repeated]
-        lines += duplicate_ids(spec) + compare(routes, spec) + compare_events(schemas)
+        lines += duplicate_ids(spec) + compare(routes, spec) + compare_events(schemas, result)
         lines += stray_lines(parsed.events)
     except SpecError as error:
         print(f"规格不成立：{error}", file=sys.stderr)
         return 2
     report(routes, spec, schemas, lines)
+    report_write_sites(result.categories(MEMBER_OF), result)
     return 1 if lines else 0
 
 
