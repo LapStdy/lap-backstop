@@ -9,14 +9,15 @@
 事件的运行时真源是 ``contracts/events.py`` 的 ``EventType`` 与各载荷 TypedDict；客户端侧
 手写 ``contracts/spec/events/<事件名>.schema.json`` 是同一事件面的文档形态。事件名集合
 双向相等，每份 schema 的 ``properties`` 键集等于对应载荷类型的注解键集，形状含
-``$schema``、``title``、``type: object``、``additionalProperties: false``，不写
-``required``，属性值必须是对象；事件目录只认顶层文件，子目录里的 schema 不进事件面。
+``$schema``、``title``、``type: object``、``additionalProperties: false``，任意层级不写
+``required``，属性值必须是对象（允许空对象 ``{}``，不要求写 ``type``）；事件目录只认顶层
+普通文件：子目录里的 schema 与非 ``.schema.json`` 后缀的文件不进事件面，符号链接入口判红。
 
 规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads``
 读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
 
 差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、重复条目、
-operationId 重复、缺事件、多事件、子目录里的 schema、缺属性、多属性、形状不符。退出码
+operationId 重复、缺事件、多事件、多文件、缺属性、多属性、形状不符。退出码
 0 一致、1 有差异、2 规格缺失、结构非法或事件名解析不到载荷类型。
 
 用法：
@@ -25,7 +26,7 @@ operationId 重复、缺事件、多事件、子目录里的 schema、缺属性�
 退出码：
     0  规格与 ROUTES、事件 schema 与 EventType 一致
     1  有差异（缺条目、多条目、方法不符、路径参数名不符、重复条目、operationId 重复、
-       缺事件、多事件、缺属性、多属性、形状不符）
+       缺事件、多事件、多文件、缺属性、多属性、形状不符）
     2  规格或事件 schema 缺失、不是 JSON、结构非法，或事件名解析不到载荷类型
 """
 
@@ -323,11 +324,16 @@ def payload_keys(event: str) -> tuple[str, ...]:
 
 
 def load_events(directory: Path) -> dict[str, dict[str, object]]:
-    """读事件 schema 目录：事件名 → 文档；目录缺失或文件不是 JSON 对象时抛 SpecError。"""
+    """读事件 schema 目录：事件名 → 文档；目录缺失或文件不是 JSON 对象时抛 SpecError。
+
+    目录名或悬空链接也带 ``.schema.json`` 后缀，它们不是 schema 文件，跳过。
+    """
     if not directory.is_dir():
         raise SpecError(f"事件 schema 目录不存在：{directory}")
     schemas: dict[str, dict[str, object]] = {}
     for path in sorted(directory.glob(f"*{SCHEMA_SUFFIX}")):
+        if not path.is_file():
+            continue
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
@@ -352,13 +358,39 @@ def compare_events(schemas: dict[str, dict[str, object]]) -> list[str]:
     return lines
 
 
-def stray_schema_lines(directory: Path) -> list[str]:
-    """子目录里的 schema：事件目录只认顶层文件，藏进子目录的额外 schema 判红。"""
-    return [
-        f"多事件：{path.relative_to(directory).as_posix()}（{EVENTS_LABEL} 下只认顶层文件）"
-        for path in sorted(directory.rglob(f"*{SCHEMA_SUFFIX}"))
-        if path.parent != directory
+def stray_lines(directory: Path) -> list[str]:
+    """事件面只认目录内的顶层普通文件：符号链接与子目录里的 schema 判红并点名相对路径。
+
+    目录名带 ``.schema.json`` 后缀不是 schema 文件，不进这条清单。
+    """
+    lines = [
+        f"多文件：{path.name}（{EVENTS_LABEL} 下的符号链接不进事件面）"
+        for path in sorted(directory.iterdir())
+        if path.is_symlink()
     ]
+    lines.extend(
+        f"多文件：{path.relative_to(directory).as_posix()}（{EVENTS_LABEL} 下只认顶层文件）"
+        for path in sorted(directory.rglob(f"*{SCHEMA_SUFFIX}"))
+        if path.parent != directory and path.is_file()
+    )
+    return lines
+
+
+def _required_lines(event: str, value: object, where: str = "$") -> list[str]:
+    """整份文档任意层级出现 ``required`` 键即判形状不符，并点名所在位置。"""
+    lines: list[str] = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            here = f"{where}.{key}"
+            if key == "required":
+                lines.append(
+                    f"形状不符：{event} —— 不得写 required（位置 {here}；只锁字段集、不锁必填）"
+                )
+            lines.extend(_required_lines(event, child, here))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            lines.extend(_required_lines(event, child, f"{where}[{index}]"))
+    return lines
 
 
 def _shape_lines(event: str, document: dict[str, object]) -> list[str]:
@@ -369,10 +401,10 @@ def _shape_lines(event: str, document: dict[str, object]) -> list[str]:
         (isinstance(title, str) and bool(title.strip()), "缺 title 或不是非空字符串"),
         (document.get("type") == "object", "type 必须是 object"),
         (document.get("additionalProperties") is False, "additionalProperties 必须是 false"),
-        ("required" not in document, "不得写 required（只锁字段集、不锁必填）"),
         (isinstance(document.get("properties"), dict), "properties 必须是对象"),
     )
-    return [f"形状不符：{event} —— {reason}" for passed, reason in checks if not passed]
+    lines = [f"形状不符：{event} —— {reason}" for passed, reason in checks if not passed]
+    return lines + _required_lines(event, document)
 
 
 def _property_lines(event: str, document: dict[str, object]) -> list[str]:
@@ -422,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         schemas = load_events(parsed.events)
         lines = [f"重复条目：{key}（同一层出现多次）" for key in repeated]
         lines += duplicate_ids(spec) + compare(routes, spec) + compare_events(schemas)
-        lines += stray_schema_lines(parsed.events)
+        lines += stray_lines(parsed.events)
     except SpecError as error:
         print(f"规格不成立：{error}", file=sys.stderr)
         return 2
