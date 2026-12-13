@@ -42,6 +42,7 @@ CONTRACT_CHECK = [sys.executable, "scripts/check_contracts.py"]
 DOC_LINK_CHECK = [sys.executable, "scripts/check_doc_links.py"]
 GEN_DOCS_CHECK = [sys.executable, "scripts/gen_docs.py", "--check"]
 GEN_DOCS_WRITE = [sys.executable, "scripts/gen_docs.py"]
+GEN_TOKENS_CHECK = [sys.executable, "scripts/gen_tokens.py", "--check"]
 STRUCTURE_CHECK = [
     sys.executable,
     "scripts/check_structure.py",
@@ -89,6 +90,13 @@ def test_docs_mode_includes_gendocs_check() -> None:
 def test_gendocs_check_axis_does_not_write() -> None:
     assert GEN_DOCS_CHECK in gate.commands()
     assert GEN_DOCS_WRITE not in gate.commands()
+
+
+def test_token_check_axis_lands_in_docs_and_static_plans() -> None:
+    """令牌轴只比对文件与产物，没有 .py 改动时结论不变，故并入 docs 档与 --static。"""
+    assert GEN_TOKENS_CHECK in gate.commands()
+    assert tuple(GEN_TOKENS_CHECK) in gate.axes(_selection("docs")).commands
+    assert tuple(GEN_TOKENS_CHECK) in gate.axes(_selection("static")).commands
 
 
 def test_contract_check_runs_before_artifact_check() -> None:
