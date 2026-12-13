@@ -57,6 +57,7 @@ from core.hostops.serve_options import (
 from core.jobs.run_service import JobRunService
 from core.notify.service import NotifyOptions, NotifyService
 from core.notify.sweep import sweep_pending_notifications
+from core.plugins.registration import register_discovered_plugins
 from core.plugins.rpc_host import RpcPluginHost, installed_plugin_ids
 from core.supervisor import Supervisor
 from storage import BackupError, MigrationError, migrate, open_database
@@ -278,6 +279,7 @@ def _assemble_core(data_root: Path, options: ServeOptions, parts: _CoreParts) ->
     migrate(parts.connection, backups_dir=data_root / "backups", clock=options.clock)
     parts.notify = _build_notify(parts.connection, data_root, options)
     parts.plugin_host = _build_plugin_host(data_root, options)
+    _register_plugins(parts.connection, data_root, options)
     supervisor = _startup_supervisor(parts.connection, data_root, options, parts.plugin_host)
     # 环境动作在请求线程自开连接：supervisor 的连接只归 tick 线程。
     parts.api_server, exit_code = _start_api(
@@ -320,6 +322,21 @@ def _build_plugin_host(data_root: Path, options: ServeOptions) -> RpcPluginHost:
     """插件宿主：插件根取自注入项或 data 同级（docs/07-行为-宿主与运维.md 路径布局）。"""
     plugins_root = _plugins_root(data_root, options)
     return RpcPluginHost(plugins_root, installed_plugin_ids(plugins_root), log=options.log)
+
+
+def _register_plugins(
+    connection: sqlite3.Connection, data_root: Path, options: ServeOptions
+) -> None:
+    """把已发现插件的 manifest 元数据写进 plugins 表：配置与 schema 端点据此应答。
+
+    manifest 不合法的插件跳过并记日志，与插件宿主拒绝该插件的口径一致。
+    """
+    register_discovered_plugins(
+        connection,
+        _plugins_root(data_root, options),
+        at=options.clock.utc_now(),
+        log=options.log,
+    )
 
 
 def _startup_supervisor(

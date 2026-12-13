@@ -27,12 +27,15 @@ def load_plugin(plugins_root: Path, plugin_id: str) -> object:
             id 与目录名不一致，或 requires.contract 不覆盖内核契约版本。
         PluginError: 入口文件不存在、模块无法执行或没有 ``PLUGIN``。
     """
-    _load_manifest(plugins_root, plugin_id)
+    load_manifest(plugins_root, plugin_id)
     return _import_entry(plugins_root, plugin_id)
 
 
-def _load_manifest(plugins_root: Path, plugin_id: str) -> Manifest:
-    """按 docs/05 的顺序校验 manifest：可解析 → 字面规则 → id 一致 → 契约版本覆盖。"""
+def load_manifest(plugins_root: Path, plugin_id: str) -> Manifest:
+    """按 docs/05 的顺序校验 manifest：可解析 → 字面规则 → id 一致 → 契约版本覆盖。
+
+    只读 manifest、不导入入口模块：装配期登记元数据与 worker 装载共用同一套校验。
+    """
     manifest = _validated_manifest(_read_manifest(plugins_root, plugin_id), plugin_id)
     _check_identity(manifest, plugin_id)
     _check_contract_version(manifest, plugin_id)
