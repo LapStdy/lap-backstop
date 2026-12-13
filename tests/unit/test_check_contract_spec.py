@@ -1,10 +1,12 @@
-"""契约规格检查器用例：真件通过、五类差异逐条判红、操作集与参数名对账。
+"""契约规格检查器用例：真件通过、各类差异逐条判红、操作集与参数名对账。
 
-检查器把 `contracts/spec/openapi.yaml` 与 `core/api/app.py` 的 `ROUTES` 双向比对，
-门禁的「契约规格对账」轴跑同一条命令。本文件覆盖四组判定：仓内真件退出 0；
+检查器把 `contracts/spec/openapi.yaml` 与 `core/api/app.py` 的 `ROUTES` 逐条比对，
+门禁的「契约规格对账」轴跑同一条命令。本文件覆盖五组判定：仓内真件退出 0；
 删一条路由、加一条不存在路由、改错方法、改错路径参数名、复制 operationId 五类假件
-各自退出 1 并打印对得上的差异行；规格缺失退出 2。假件一律从真件复制后写进
-``tmp_path``，仓内规格不被触碰；比对逻辑用真检查器跑，不替身掉。
+各自退出 1 并打印对得上的差异行；同形态不同参数名的假项无论排在真项之前还是之后
+都判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判 1；规格缺失退出 2。
+假件一律从真件复制后写进 ``tmp_path``，仓内规格不被触碰；比对逻辑用真检查器跑，
+不替身掉。
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "check_contract_spec.py"
 _SPEC_PATH = _REPO_ROOT / "contracts" / "spec" / "openapi.yaml"
+_REAL_EVIDENCE = "/api/v1/runs/{id}/evidence/{name}"
+_FAKE_EVIDENCE = "/api/v1/runs/{runId}/evidence/{name}"
 
 
 def _load() -> Any:
@@ -46,6 +50,19 @@ def _operation(operation_id: str) -> dict[str, Any]:
     return {
         "operationId": operation_id,
         "summary": "假件操作。",
+        "responses": {"200": {"description": "假件应答。"}},
+    }
+
+
+def _evidence_operation(operation_id: str) -> dict[str, Any]:
+    """同形态假项：operationId 唯一、路径参数声明自洽，只有参数名与真项不同。"""
+    return {
+        "operationId": operation_id,
+        "summary": "假件操作。",
+        "parameters": [
+            {"in": "path", "name": "runId", "required": True, "schema": {"type": "string"}},
+            {"in": "path", "name": "name", "required": True, "schema": {"type": "string"}},
+        ],
         "responses": {"200": {"description": "假件应答。"}},
     }
 
@@ -157,3 +174,59 @@ def test_missing_spec_exits_two(tmp_path: Path, capsys: pytest.CaptureFixture[st
 
     assert code == 2
     assert "规格不成立" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fake_first", [True, False], ids=["假项在前", "假项在后"])
+def test_shape_collision_detected_in_both_orders(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fake_first: bool,
+) -> None:
+    """同形态不同参数名的假项与真项并存：假项在前、在后都判红，不被合并吞掉。"""
+    document = _document()
+    paths = document["paths"]
+    real = paths.pop(_REAL_EVIDENCE)
+    fake = {"get": _evidence_operation("getEvidenceFileFake")}
+    if fake_first:
+        paths[_FAKE_EVIDENCE] = fake
+        paths[_REAL_EVIDENCE] = real
+    else:
+        paths[_REAL_EVIDENCE] = real
+        paths[_FAKE_EVIDENCE] = fake
+
+    code, printed = _run(capsys, tmp_path, document)
+
+    assert code == 1
+    assert f"路径参数名不符：GET {_REAL_EVIDENCE}" in printed
+
+
+def test_duplicate_entry_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """同一精确路径在同一层写两次：退出 1，并报「重复条目」。"""
+    text = _SPEC_PATH.read_text(encoding="utf-8")
+    repeated = (
+        '"/api/v1/health": {"get": {"operationId": "getHealthAgain", '
+        '"summary": "假件操作。", "responses": {"200": {"description": "假件应答。"}}}}, '
+    )
+    spec_path = tmp_path / "openapi.yaml"
+    # 假件插在 paths 首位、真件仍在原处：JSON 允许重复键，解析时后写者胜出。
+    spec_path.write_text(text.replace('"paths": {', '"paths": { ' + repeated, 1), "utf-8")
+
+    code = check_contract_spec.main(["--spec", str(spec_path)])
+    printed = capsys.readouterr().out
+
+    assert code == 1
+    assert "重复条目：/api/v1/health" in printed
+
+
+def test_empty_paths_reports_missing_routes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """paths 是空对象：这是合法规格，退出 1 并把 ROUTES 逐条报成缺条目。"""
+    document = _document()
+    document["paths"] = {}
+
+    code, printed = _run(capsys, tmp_path, document)
+
+    assert code == 1
+    assert "缺条目：GET /api/v1/health" in printed
+    assert "差异 36 处" in printed

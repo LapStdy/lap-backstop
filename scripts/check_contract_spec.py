@@ -9,7 +9,7 @@
 规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads``
 读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
 
-差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、
+差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、重复条目、
 operationId 重复。退出码 0 一致、1 有差异、2 规格缺失或结构非法。
 
 用法：
@@ -17,7 +17,7 @@ operationId 重复。退出码 0 一致、1 有差异、2 规格缺失或结构�
 
 退出码：
     0  规格与 ROUTES 一致
-    1  有差异（缺条目、多条目、方法不符、路径参数名不符、operationId 重复）
+    1  有差异（缺条目、多条目、方法不符、路径参数名不符、重复条目、operationId 重复）
     2  规格缺失、不是 JSON 或结构非法
 """
 
@@ -44,7 +44,7 @@ METHODS = ("get", "post", "put", "patch", "delete")
 USAGE = """用法：python scripts/check_contract_spec.py [--spec 路径]
 
 把手写规格 contracts/spec/openapi.yaml 的操作集、方法与路径参数名对账
-core/api/app.py 的 ROUTES，双向差异逐条打印。默认检查仓库内的规格文件；
+core/api/app.py 的 ROUTES，逐条比对并打印差异。默认检查仓库内的规格文件；
 --spec 指向别的文件，用于核对假件。
 
 退出码：0 一致；1 有差异；2 规格缺失或结构非法。"""
@@ -81,10 +81,15 @@ def route_entries() -> list[Entry]:
 
 
 def spec_entries(document: dict[str, object]) -> list[Entry]:
-    """规格里的操作清单；缺段、未知方法键或 operation 不合法时抛 SpecError。"""
+    """规格里的操作清单；缺段、未知方法键或 operation 不合法时抛 SpecError。
+
+    ``paths`` 为空对象是合法规格，表示一条操作都没写，由对账按全缺报出。
+    """
     paths = document.get("paths")
-    if not isinstance(paths, dict) or not paths:
-        raise SpecError("paths 缺失或为空")
+    if not isinstance(paths, dict):
+        raise SpecError("paths 缺失或不是对象")
+    if not paths:
+        return []
     entries: list[Entry] = []
     for path, item in paths.items():
         if not isinstance(path, str) or not path.startswith("/"):
@@ -98,14 +103,15 @@ def spec_entries(document: dict[str, object]) -> list[Entry]:
     return entries
 
 
-def load_spec(path: Path) -> dict[str, object]:
-    """读规格并核对三段与自述字段；不是 JSON 或结构不成立时抛 SpecError。"""
+def load_spec(path: Path) -> tuple[dict[str, object], tuple[str, ...]]:
+    """读规格并核对三段与自述字段；返回对象与同一层重复出现的键。"""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as error:
         raise SpecError(f"读不了规格 {path}：{error}") from error
+    repeated: list[str] = []
     try:
-        document = json.loads(text)
+        document = json.loads(text, object_pairs_hook=lambda pairs: _unique(pairs, repeated))
     except json.JSONDecodeError as error:
         raise SpecError(f"规格不是 JSON 语法（{path}）：{error}") from error
     if not isinstance(document, dict):
@@ -116,7 +122,7 @@ def load_spec(path: Path) -> dict[str, object]:
             raise SpecError(f"规格缺 {key} 或不是非空字符串")
     if not isinstance(document.get("info"), dict):
         raise SpecError("规格缺 info 段")
-    return document
+    return document, tuple(repeated)
 
 
 def duplicate_ids(entries: Iterable[Entry]) -> list[str]:
@@ -132,14 +138,26 @@ def duplicate_ids(entries: Iterable[Entry]) -> list[str]:
 
 
 def compare(routes: Iterable[Entry], spec: Iterable[Entry]) -> list[str]:
-    """双向差异：缺条目、多条目、方法不符、路径参数名不符；一致返回空列表。"""
-    route_groups = _group(routes)
-    spec_groups = _group(spec)
+    """逐条对账：规格每条先精确匹配路由，其余按解释分流；未被匹配的路由报缺条目。"""
+    route_list = list(routes)
+    route_exact = {(entry.method, entry.path) for entry in route_list}
+    spec_keys: set[tuple[str, str]] = set()
+    covered: set[tuple[str, str]] = set()
     lines: list[str] = []
-    for shape in sorted(set(route_groups) | set(spec_groups)):
-        routes_here = route_groups.get(shape, [])
-        spec_here = spec_groups.get(shape, [])
-        lines.extend(_compare_group(shape, routes_here, spec_here))
+    for entry in spec:
+        key = (entry.method, entry.path)
+        if key in spec_keys:
+            lines.append(f"重复条目：{entry.method} {entry.path}")
+            continue
+        spec_keys.add(key)
+        if key in route_exact:
+            covered.add(key)
+            continue
+        lines.extend(_explain_miss(entry, route_list, covered))
+    for entry in route_list:
+        key = (entry.method, entry.path)
+        if key not in spec_keys and key not in covered:
+            lines.append(f"缺条目：{entry.method} {entry.path}")
     return lines
 
 
@@ -174,12 +192,14 @@ def _shape(path: str) -> str:
     return _TEMPLATE.sub("{}", path)
 
 
-def _group(entries: Iterable[Entry]) -> dict[str, list[Entry]]:
-    """按路径形态分组；同一形态下的多个方法留在同一组里比。"""
-    groups: dict[str, list[Entry]] = {}
-    for entry in entries:
-        groups.setdefault(_shape(entry.path), []).append(entry)
-    return groups
+def _unique(pairs: list[tuple[str, object]], repeated: list[str]) -> dict[str, object]:
+    """把键值对还原成对象，并记下同一层重复出现的键（JSON 允许，后写者胜出）。"""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            repeated.append(key)
+        result[key] = value
+    return result
 
 
 def _entry(path: str, method: str, operation: object) -> Entry:
@@ -237,48 +257,37 @@ def _declared_params(operation: dict[str, object], where: str) -> tuple[str, ...
     return tuple(names)
 
 
-def _shown(entries: dict[str, Entry], methods: Iterable[str]) -> str:
-    """差异行里的「方法 路径」写法：方法大写、路径带参数占位。"""
-    return "、".join(f"{method} {entries[method].path}" for method in methods)
-
-
 def _param_names(params: tuple[str, ...]) -> str:
     """参数名清单的展示形态；没有参数时明说，避免空括号。"""
     return "{" + "}、{".join(params) + "}" if params else "无参数"
 
 
-def _compare_group(shape: str, routes: list[Entry], spec: list[Entry]) -> list[str]:
-    """同一路径形态的三类差异：只有一侧、方法集合不同、路径参数名不同。"""
-    if not spec:
-        return [f"缺条目：{entry.method} {entry.path}（规格里没有）" for entry in routes]
-    if not routes:
-        return [f"多条目：{entry.method} {entry.path}（ROUTES 里没有）" for entry in spec]
-    route_by = {entry.method: entry for entry in routes}
-    spec_by = {entry.method: entry for entry in spec}
-    missing = sorted(set(route_by) - set(spec_by))
-    extra = sorted(set(spec_by) - set(route_by))
-    lines: list[str] = []
-    if missing and extra:
-        lines.append(
-            f"方法不符：{shape} —— 规格写 {_shown(spec_by, extra)}，"
-            f"ROUTES 要 {_shown(route_by, missing)}"
-        )
-    else:
-        lines.extend(f"缺条目：{method} {route_by[method].path}" for method in missing)
-        lines.extend(f"多条目：{method} {spec_by[method].path}" for method in extra)
-    for method in sorted(set(route_by) & set(spec_by)):
-        lines.extend(_param_lines(route_by[method], spec_by[method]))
-    return lines
-
-
-def _param_lines(route: Entry, spec: Entry) -> list[str]:
-    """路径参数名对账：参数集合不同时给出双方参数名。"""
-    if set(route.params) == set(spec.params):
-        return []
-    return [
-        f"路径参数名不符：{route.method} {route.path} —— "
-        f"规格写 {_param_names(spec.params)}，ROUTES 要 {_param_names(route.params)}"
+def _explain_miss(
+    entry: Entry,
+    routes: list[Entry],
+    covered: set[tuple[str, str]],
+) -> list[str]:
+    """规格条目对不上精确路由时的三类解释：参数名不符、方法不符、多条目。"""
+    same_shape = [
+        route
+        for route in routes
+        if route.method == entry.method and _shape(route.path) == _shape(entry.path)
     ]
+    if same_shape:
+        route = same_shape[0]
+        covered.add((route.method, route.path))
+        return [
+            f"路径参数名不符：{entry.method} {route.path} —— "
+            f"规格写 {_param_names(entry.params)}，ROUTES 要 {_param_names(route.params)}"
+        ]
+    same_path = [route for route in routes if route.path == entry.path]
+    if same_path:
+        covered.update((route.method, route.path) for route in same_path)
+        expected = "、".join(f"{route.method} {route.path}" for route in same_path)
+        return [
+            f"方法不符：{entry.path} —— 规格写 {entry.method} {entry.path}，ROUTES 要 {expected}"
+        ]
+    return [f"多条目：{entry.method} {entry.path}（ROUTES 里没有）"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -295,12 +304,14 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE)
         return 2
     try:
-        spec = spec_entries(load_spec(parsed.spec))
+        document, repeated = load_spec(parsed.spec)
+        spec = spec_entries(document)
     except SpecError as error:
         print(f"规格不成立：{error}", file=sys.stderr)
         return 2
     routes = route_entries()
-    lines = duplicate_ids(spec) + compare(routes, spec)
+    lines = [f"重复条目：{key}（同一层出现多次）" for key in repeated]
+    lines += duplicate_ids(spec) + compare(routes, spec)
     report(routes, spec, lines)
     return 1 if lines else 0
 
