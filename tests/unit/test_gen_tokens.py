@@ -1,10 +1,11 @@
-"""设计令牌生成器用例：产物与真源一致、两类漂移判红、缺映射报错。
+"""设计令牌生成器用例：产物与真源一致、三类漂移判红、缺映射报错。
 
 门禁的「令牌对账」轴跑 ``python scripts/gen_tokens.py --check``，它与 gen_docs
-同形：只重算比对、不改写工作区。本文件覆盖四类判定——入库产物与真源重算一致时
-退出 0；生成物被手改一个字符后判红并打印差异；真源色值改了却没重生成时判红；
-真源新增令牌却没有映射时报错退出而不是静默跳过。临时改动一律写在 ``tmp_path``，
-入库产物与真源不被触碰。
+同形：只重算比对、不改写工作区。本文件覆盖六类判定——入库产物与真源重算一致时
+退出 0；生成物被手改一个字符后判红并打印差异；只把行尾改成 CRLF、字符一个没动时
+同样判红；行尾改回 LF 后重新判绿；真源色值改了却没重生成时判红；真源新增令牌却
+没有映射时报错退出而不是静默跳过。临时改动一律写在 ``tmp_path``，入库产物与真源
+不被触碰。
 """
 
 from __future__ import annotations
@@ -52,6 +53,13 @@ def _artifacts_copy(tmp_path: Path) -> Path:
     return destination
 
 
+def _crlf_copy(out_dir: Path) -> Path:
+    """把 CSS 产物的行尾换成 CRLF：模拟编辑器在 Windows 上按 CRLF 保存。"""
+    path = out_dir / _CSS_NAME
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    return path
+
+
 def test_check_passes_on_committed_artifacts(capsys: pytest.CaptureFixture[str]) -> None:
     """入库产物就是真源的重算结果：--check 退出 0 且说明两者一致。"""
     assert gen_tokens.main(["--check"]) == 0
@@ -79,6 +87,46 @@ def test_hand_edited_artifact_fails_check(
     assert _CSS_NAME in printed
     assert lines[target] in printed
     assert "scripts/gen_tokens.py" in printed
+
+
+def test_check_rejects_line_ending_only_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """生成物只把行尾改成 CRLF、字符一个没动：--check 判红并指出是哪一件产物。"""
+    out_dir = _artifacts_copy(tmp_path)
+    _crlf_copy(out_dir)
+
+    assert gen_tokens.main(["--check", "--out-dir", str(out_dir)]) == 1
+    printed = capsys.readouterr().out
+    assert _CSS_NAME in printed
+    assert "行尾" in printed
+
+
+def test_check_passes_after_restore(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """行尾改回 LF 后与真源重算一致：--check 判绿。"""
+    out_dir = _artifacts_copy(tmp_path)
+    path = _crlf_copy(out_dir)
+    assert gen_tokens.main(["--check", "--out-dir", str(out_dir)]) == 1
+    capsys.readouterr()
+
+    path.write_bytes((_OUT_DIR / _CSS_NAME).read_bytes())
+    assert gen_tokens.main(["--check", "--out-dir", str(out_dir)]) == 0
+    assert "一致" in capsys.readouterr().out
+
+
+def test_check_still_rejects_content_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Compose 产物被改一个字符、行尾保持 LF：--check 仍判红并打印该行差异。"""
+    out_dir = _artifacts_copy(tmp_path)
+    kotlin_path = out_dir / _KOTLIN_NAME
+    text = kotlin_path.read_bytes().decode("utf-8")
+    kotlin_path.write_bytes(text.replace("Color(0xFF", "Color(0xFE", 1).encode("utf-8"))
+
+    assert gen_tokens.main(["--check", "--out-dir", str(out_dir)]) == 1
+    printed = capsys.readouterr().out
+    assert _KOTLIN_NAME in printed
+    assert "0xFE" in printed
 
 
 def test_source_change_without_regeneration_fails_check(

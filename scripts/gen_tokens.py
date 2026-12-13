@@ -3,8 +3,8 @@
 真源 ``docs/frontend/tokens/brand.tokens.json``；产物写进
 ``docs/frontend/tokens/generated/``：``tokens.generated.css``（Web）与
 ``android/Tokens.kt``（Compose），都入库。门禁的「令牌对账」轴跑 ``--check``，重算
-与磁盘不一致即判红，真源改了没重生成、生成物被手改都会现形。原型对照件的
-``prototype/tokens.css`` 另有真源没有的变量，生成器不写它。
+与磁盘按原始字节比对，行尾差异与其它字节差异一样判红：真源改了没重生成、生成物被手改
+都会现形。原型对照件的 ``prototype/tokens.css`` 另有真源没有的变量，生成器不写它。
 
 取值形态按真源现行标量形态支持：``$value`` 是字符串或数字，浅深成对写
 ``{"default": …, "dark": …}``；DTCG 对象形态 ``{"value": 12, "unit": "px"}`` 与已知
@@ -444,11 +444,11 @@ def write_all(contents: dict[str, str], out_dir: Path) -> None:
 
 
 def compare(contents: dict[str, str], out_dir: Path) -> int:
-    """重算内容与磁盘逐个比对：一致返回 0，否则逐件打印 unified diff 并返回 1。"""
+    """重算内容与磁盘按原始字节比对：一致返回 0，否则逐件打印 unified diff 并返回 1。"""
     stale: list[str] = []
     for name in sorted(contents):
         path = out_dir / name
-        disk = path.read_text(encoding="utf-8") if path.is_file() else None
+        disk = path.read_bytes().decode("utf-8") if path.is_file() else None
         if disk == contents[name]:
             continue
         stale.append(name)
@@ -461,7 +461,8 @@ def compare(contents: dict[str, str], out_dir: Path) -> int:
                 tofile=f"{_shown(path)}（重算）",
                 lineterm="",
             )
-            print("\n".join(diff))
+            note = f"字节不同：{_shown(path)} 差在行尾等不可见字节"
+            print("\n".join(list(diff) or [note]))
     if not stale:
         print(f"令牌产物与真源一致：{len(contents)} 件")
         return 0
