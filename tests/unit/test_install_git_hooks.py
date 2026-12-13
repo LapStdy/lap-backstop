@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "install_git_hooks.py"
@@ -62,3 +66,31 @@ def test_reinstall_after_backup_keeps_single_backup(tmp_path: Path) -> None:
     again = install_git_hooks.install_pre_commit_hook(tmp_path)
     assert again.backup_path is None
     assert len(list(hooks.glob("*.bak"))) == 1
+
+
+def test_rejects_foreign_root_without_installing(tmp_path: Path) -> None:
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    assert install_git_hooks.main(["--root", str(foreign)]) == 2
+    assert not (foreign / ".git").exists()
+
+
+def test_nested_subdir_keeps_hook_in_target_root(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git 不可用，无法构造外层仓")
+    outer = tmp_path / "outer"
+    target = outer / "inner"
+    target.mkdir(parents=True)
+    completed = subprocess.run(
+        ["git", "-C", str(outer), "init", "--quiet"],
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = install_git_hooks.install_pre_commit_hook(target)
+    assert result.hook_path == target / ".git" / "hooks" / "pre-commit"
+    assert result.hook_path.read_text(encoding="utf-8") == install_git_hooks.HOOK_TEMPLATE
+    assert not (outer / ".git" / "hooks" / "pre-commit").exists()

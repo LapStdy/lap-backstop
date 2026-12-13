@@ -1,7 +1,9 @@
 """安装提交前钩子：pre-commit 跑 scripts/gate.py，未全绿拒绝提交。
 
-钩子装进 git 公共目录（多 worktree 共用一份）；已有内容不同的旧钩子先
-备份为 pre-commit.<时刻>.bak 再覆盖，内容一致则只确保可执行位，可重复执行。
+只认本脚本所在仓库根：目标根要有 pyproject.toml，且解析后与本脚本所在仓库根
+一致，避免临时目录或 cwd 落在别的仓库时把门禁钩子装错地方。钩子装进 git 公共
+目录（多 worktree 共用一份）；已有内容不同的旧钩子先备份为
+pre-commit.<时刻>.bak 再覆盖，内容一致则只确保可执行位，可重复执行。
 """
 
 from __future__ import annotations
@@ -13,11 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 HOOK_NAME = "pre-commit"
-USAGE = """用法：python scripts/install_git_hooks.py
+USAGE = """用法：python scripts/install_git_hooks.py [--root <仓库根>]
 
-把 pre-commit 钩子装进 git 公共 hooks 目录；已有内容不同的旧钩子先备份为 .bak。"""
+把 pre-commit 钩子装进目标仓库的 hooks 目录；目标根必须是本脚本所在仓库
+（含 pyproject.toml）；已有内容不同的旧钩子先备份为 .bak。"""
 HOOK_TEMPLATE = """#!/bin/sh
-# lap-backstop 提交前门禁：十一条 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
+# lap-backstop 提交前门禁：完整 gate 全绿才允许提交；由 scripts/install_git_hooks.py 安装。
 cd "$(git rev-parse --show-toplevel)" || exit 1
 python scripts/gate.py || {
     echo "提交被拒：python scripts/gate.py 未全绿，先整改再提交。" >&2
@@ -67,11 +70,15 @@ def _reserve_backup_path(hooks_dir: Path) -> Path:
 
 
 def _hooks_dir(repo_root: Path) -> Path:
-    """git 公共目录下的 hooks；不在仓库里或 git 不可用时退回 .git/hooks。"""
+    """返回 repo_root 的 git 公共 hooks 目录。
+
+    git 顶层与 repo_root 不一致或 git 不可用时，退回 repo_root/.git/hooks，
+    不向上找别的仓库，免得把钩子装进外层仓。
+    """
     fallback = repo_root / ".git" / "hooks"
     try:
         completed = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            ["git", "-C", str(repo_root), "rev-parse", "--show-toplevel", "--git-common-dir"],
             capture_output=True,
             check=False,
             encoding="utf-8",
@@ -80,21 +87,49 @@ def _hooks_dir(repo_root: Path) -> Path:
         )
     except OSError:
         return fallback
-    if completed.returncode != 0 or not completed.stdout.strip():
+    lines = completed.stdout.splitlines()
+    if completed.returncode != 0 or len(lines) < 2:
         return fallback
-    gitdir = Path(completed.stdout.strip())
-    if not gitdir.is_absolute():
-        gitdir = repo_root / gitdir
-    return gitdir / "hooks"
+    if Path(lines[0].strip()).resolve() != repo_root.resolve():
+        return fallback
+    common_dir = Path(lines[1].strip())
+    if not common_dir.is_absolute():
+        common_dir = repo_root / common_dir
+    return common_dir / "hooks"
+
+
+def resolve_repo_root(candidate: Path) -> Path | None:
+    """校验 candidate 是本仓库根且有 pyproject.toml；不满足时打印理由并返回 None。"""
+    root = candidate.expanduser().resolve()
+    problems: list[str] = []
+    if not (root / "pyproject.toml").is_file():
+        problems.append(f"{root} 下没有 pyproject.toml")
+    if root != ROOT:
+        problems.append(f"{root} 不是本脚本所在仓库根 {ROOT}")
+    if not problems:
+        return root
+    for problem in problems:
+        print(f"拒绝安装：{problem}", file=sys.stderr)
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
-    """安装到当前仓库，打印落点与备份位置；``--help`` 只打印用法。"""
+    """安装到本仓库，或显式 --root 指定的本仓库根；``--help`` 只打印用法。"""
     arguments = list(sys.argv[1:] if argv is None else argv)
     if any(flag in arguments for flag in ("-h", "--help")):
         print(USAGE)
         return 0
-    result = install_pre_commit_hook(ROOT)
+    root = ROOT
+    if "--root" in arguments:
+        index = arguments.index("--root")
+        if index + 1 >= len(arguments):
+            print("拒绝安装：--root 需要一个仓库根路径", file=sys.stderr)
+            return 2
+        resolved = resolve_repo_root(Path(arguments[index + 1]))
+        if resolved is None:
+            return 2
+        root = resolved
+    result = install_pre_commit_hook(root)
     print(f"已安装 {result.hook_path}")
     if result.backup_path is not None:
         print(f"旧钩子备份于 {result.backup_path}")
