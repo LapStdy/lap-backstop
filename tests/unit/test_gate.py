@@ -4,7 +4,8 @@
 手抄。命令里出现的仓库脚本必须真实存在，路径笔误会让本地与 CI 跑出两套口径；
 check_contracts 检查 docs 对契约的重复定义、gen_docs --check 检查 docs/_generated
 生成物与代码事实一致、check_contract_spec 检查手写接口规格与 ROUTES 的操作集、
-方法与路径参数名一致、check_doc_links 检查相对链接目标与篇号一致性、check_structure
+方法与路径参数名一致、以及事件 schema 的事件名与载荷键集一致、check_doc_links
+检查相对链接目标与篇号一致性、check_structure
 检查结构上限、check_project_structure 检查项目结构白名单，六者都排在
 check_artifacts 之前。云端 CI 的 `.github/workflows/checks.yml` 只调
 `python scripts/gate.py --static`，run 行文本由本文件锁住，不让轴清单在 workflow

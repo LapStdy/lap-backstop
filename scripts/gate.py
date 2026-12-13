@@ -101,7 +101,7 @@ def _axis_gen_tokens_check() -> list[str]:
 
 
 def _axis_contract_spec() -> list[str]:
-    """契约规格对账轴：手写规格的操作集、方法与路径参数名必须等于 ROUTES。"""
+    """契约规格对账轴：手写规格的操作集、方法与路径参数名必须等于 ROUTES；事件 schema 的事件名与载荷键集必须等于事件契约。"""
     return [sys.executable, "scripts/check_contract_spec.py"]
 
 
