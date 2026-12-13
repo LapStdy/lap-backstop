@@ -37,7 +37,8 @@
 
 它双向比对规格与 `ROUTES`：操作集（方法加路径）、路径参数名、`operationId` 唯一性，
 同一路径写两次也判红；并双向比对 `events/` 与 `EventType`：事件名集合、每份 schema 的
-属性键集、形状项（`$schema`、`title`、`type`、`additionalProperties`、`properties`）。
+属性键集、形状项（`$schema`、`title`、`type`、`additionalProperties`、`properties`、
+不写 `required`、属性值是对象），事件目录只认顶层文件。
 差异逐条打印缺条目、多条目、方法不符、路径参数名不符、重复条目、重名 `operationId`、
 缺事件、多事件、缺属性、多属性、形状不符；一致退出 0、有差异退出 1、规格缺失或结构非法
 退出 2。检查只读，不改写规格。
@@ -45,7 +46,8 @@
 ## 覆盖边界
 
 - 机械校验层：操作集、路径参数名、`operationId` 唯一性、事件名集合、事件属性键集、schema 形状。
-- 只锁字段集、不锁必填：载荷类型是 `total=False`，schema 不写 `required`；要改必填先改代码类型。
+- 只锁字段集、不锁必填：载荷类型是 `total=False`，schema 不写 `required`，写了判形状不符；要改必填先改代码类型。
+- 事件目录只认 `events/` 顶层文件：子目录里的 `*.schema.json` 判红并点名相对路径，属性值写成 `null` 或非对象同样判红。
 - 仅文档层：`summary` 与 `responses` 描述供人阅读，不做回包校验；schema 的 `title` 与各属性的 `type` 供人阅读，不做运行期校验。
 - 两条 SSE 流式端点（全局事件流与单运行事件流）走长连接，不进操作集。
 - 两端 DTO 生成不属于本目录。
