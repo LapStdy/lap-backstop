@@ -7,15 +7,19 @@
 假件各自退出 1 并打印对得上的差异行；同形态不同参数名的假项无论排在真项之前还是之后都
 判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判 1；规格缺失退出 2。事件侧
 覆盖：仓内 33 份 schema 与枚举、载荷注解键集逐条相等；缺 schema、多 schema、缺属性、
-多属性、形状不符五类假件各自退出 1 并点名事件名；事件名解析不到载荷类型退出 2。
-假件一律从真件复制后写进 ``tmp_path``，仓内规格与 schema 不被触碰；比对逻辑用真检查器
-跑，不替身掉。
+多属性、形状不符五类假件各自退出 1 并点名事件名；事件名解析不到载荷类型退出 2。禁项与
+边界覆盖：`required` 写在顶层、`allOf` 之下、`if` 之下、属性之下四种形态各自退出 1 并
+点名位置；属性值为 `null`、子目录里藏 schema、`events/` 下的符号链接三类假件退出 1 并
+点名事件或相对路径；名为 `*.schema.json` 的目录不算 schema，既不误报也不退出 2；
+`$schema`、`title`、`type` 三条形状检查各有一条用例，删掉对应检查即红。
+假件一律从真件复制后写进 ``tmp_path``，真件不被触碰；比对逻辑用真检查器跑，不替身掉。
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -332,6 +336,141 @@ def test_event_schema_shape_reported(tmp_path: Path, capsys: pytest.CaptureFixtu
 
     assert code == 1
     assert "形状不符：run.created —— additionalProperties" in printed
+
+
+def test_events_reject_required_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """给 schema 加 required：退出 1，并点名事件与 required 禁项。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", lambda doc: doc.update({"required": ["run_id"]}))
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "形状不符：run.created —— 不得写 required" in printed
+
+
+@pytest.mark.parametrize(
+    ("mutate", "where"),
+    [
+        (lambda doc: doc.update({"allOf": [{"required": ["run_id"]}]}), "$.allOf[0].required"),
+        (lambda doc: doc.update({"if": {"required": ["run_id"]}}), "$.if.required"),
+        (
+            lambda doc: doc["properties"].update({"run_id": {"required": ["run_id"]}}),
+            "$.properties.run_id.required",
+        ),
+    ],
+    ids=["allOf 之下", "if 之下", "属性之下"],
+)
+def test_events_reject_required_at_any_depth(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mutate: Any,
+    where: str,
+) -> None:
+    """required 藏在 allOf、if 或属性值对象里：退出 1，并点名所在位置。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", mutate)
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "形状不符：run.created —— 不得写 required" in printed
+    assert f"位置 {where}" in printed
+
+
+def test_events_reject_nested_schema_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """在子目录里多放一份 schema：退出 1，并按「多文件：」点名相对路径。"""
+    directory = _event_dir(tmp_path)
+    nested = directory / "ghost"
+    nested.mkdir()
+    shutil.copy(directory / "heartbeat.schema.json", nested / "x.schema.json")
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "多文件：ghost/x.schema.json" in printed
+
+
+def test_events_reject_symlink_entry(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """events/ 下的符号链接入口：退出 1 并点名链接名，不跟随进仓外目录。"""
+    directory = _event_dir(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    shutil.copy(directory / "heartbeat.schema.json", outside / "hidden.schema.json")
+    try:
+        os.symlink(outside, directory / "linked", target_is_directory=True)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"当前环境建不了符号链接：{error}")
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "多文件：linked" in printed
+
+
+def test_events_ignore_schema_suffixed_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """子目录里名为 fake.schema.json 的目录不是 schema 文件：退出 0，不报「多文件」。"""
+    directory = _event_dir(tmp_path)
+    (directory / "ghost").mkdir()
+    (directory / "ghost" / "fake.schema.json").mkdir()
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 0
+    assert "多文件" not in printed
+
+
+def test_events_ignore_schema_suffixed_top_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """顶层名为 phantom.schema.json 的目录不是 schema 文件：退出 0，不按读不了退出 2。"""
+    directory = _event_dir(tmp_path)
+    (directory / "phantom.schema.json").mkdir()
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 0
+    assert "规格不成立" not in printed
+
+
+def test_events_reject_null_property(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """把某个属性的值改成 null：退出 1，并点名事件与属性。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", lambda doc: doc["properties"].update({"run_id": None}))
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert "形状不符：run.created —— 属性 run_id 的值必须是对象" in printed
+
+
+@pytest.mark.parametrize(
+    ("key", "reason"),
+    [
+        ("$schema", "$schema 必须是"),
+        ("title", "缺 title"),
+        ("type", "type 必须是 object"),
+    ],
+    ids=["$schema", "title", "type"],
+)
+def test_shape_checks_are_covered(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    reason: str,
+) -> None:
+    """删掉形状项之一：退出 1，并点名事件与该形状项，三条检查各留一条兜底用例。"""
+    directory = _event_dir(tmp_path)
+    _edit_schema(directory, "run.created", lambda doc: doc.pop(key))
+
+    code, printed = _run_events(capsys, directory)
+
+    assert code == 1
+    assert f"形状不符：run.created —— {reason}" in printed
 
 
 def test_event_naming_convention_unresolved(
