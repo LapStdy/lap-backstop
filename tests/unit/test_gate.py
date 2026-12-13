@@ -3,8 +3,9 @@
 轴清单的真源是 gate.AXES：commands() 与各档计划都从它派生，数量与顺序不对着文档
 手抄。命令里出现的仓库脚本必须真实存在，路径笔误会让本地与 CI 跑出两套口径；
 check_contracts 检查 docs 对契约的重复定义、gen_docs --check 检查 docs/_generated
-生成物与代码事实一致、check_doc_links 检查相对链接目标与篇号一致性、check_structure
-检查结构上限、check_project_structure 检查项目结构白名单，五者都排在
+生成物与代码事实一致、check_contract_spec 检查手写接口规格与 ROUTES 的操作集、
+方法与路径参数名一致、check_doc_links 检查相对链接目标与篇号一致性、check_structure
+检查结构上限、check_project_structure 检查项目结构白名单，六者都排在
 check_artifacts 之前。云端 CI 的 `.github/workflows/checks.yml` 只调
 `python scripts/gate.py --static`，run 行文本由本文件锁住，不让轴清单在 workflow
 里另抄一份。
@@ -43,6 +44,7 @@ DOC_LINK_CHECK = [sys.executable, "scripts/check_doc_links.py"]
 GEN_DOCS_CHECK = [sys.executable, "scripts/gen_docs.py", "--check"]
 GEN_DOCS_WRITE = [sys.executable, "scripts/gen_docs.py"]
 GEN_TOKENS_CHECK = [sys.executable, "scripts/gen_tokens.py", "--check"]
+CONTRACT_SPEC_CHECK = [sys.executable, "scripts/check_contract_spec.py"]
 STRUCTURE_CHECK = [
     sys.executable,
     "scripts/check_structure.py",
@@ -97,6 +99,21 @@ def test_token_check_axis_lands_in_docs_and_static_plans() -> None:
     assert GEN_TOKENS_CHECK in gate.commands()
     assert tuple(GEN_TOKENS_CHECK) in gate.axes(_selection("docs")).commands
     assert tuple(GEN_TOKENS_CHECK) in gate.axes(_selection("static")).commands
+
+
+def test_contract_spec_axis_lands_in_docs_and_static_plans() -> None:
+    """契约规格轴只比对文件与产物，没有 .py 改动时结论不变，故并入 docs 档与 --static。"""
+    assert CONTRACT_SPEC_CHECK in gate.commands()
+    assert tuple(CONTRACT_SPEC_CHECK) in gate.axes(_selection("docs")).commands
+    assert tuple(CONTRACT_SPEC_CHECK) in gate.axes(_selection("static")).commands
+
+
+def test_contract_spec_axis_follows_token_axis() -> None:
+    """契约规格对账紧跟在令牌对账之后：先对令牌产物，再对接口规格。"""
+    commands = gate.commands()
+    assert commands.index(CONTRACT_SPEC_CHECK) == commands.index(GEN_TOKENS_CHECK) + 1
+    docs = gate.axes(_selection("docs")).commands
+    assert docs.index(tuple(CONTRACT_SPEC_CHECK)) == docs.index(tuple(GEN_TOKENS_CHECK)) + 1
 
 
 def test_contract_check_runs_before_artifact_check() -> None:
