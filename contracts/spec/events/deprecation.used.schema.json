@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deprecation.used 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "object": { "type": "string" },
+    "field": { "type": "string" },
+    "sunset": { "type": "string" }
+  }
+}

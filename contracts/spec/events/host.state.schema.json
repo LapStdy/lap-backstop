@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "host.state 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "state": { "type": "string" },
+    "detail": { "type": "string" }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "resource.leased 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "resource_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "expires_at": { "type": "string" }
+  }
+}

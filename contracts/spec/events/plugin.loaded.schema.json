@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "plugin.loaded 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "plugin_id": { "type": "string" },
+    "version": { "type": "string" }
+  }
+}

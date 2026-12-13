@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "config.rolled_back 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": { "type": "string" },
+    "revision": { "type": "string" },
+    "ok": { "type": "boolean" },
+    "error_code": { "type": ["string", "null"] }
+  }
+}

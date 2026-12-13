@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "config.applied 事件载荷",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": { "type": "string" },
+    "plugin_id": { "type": "string" },
+    "revision": { "type": ["string", "null"] },
+    "sha256": { "type": ["string", "null"] },
+    "changed": { "type": "boolean" }
+  }
+}
