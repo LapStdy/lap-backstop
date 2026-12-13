@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""契约规格对账：手写 openapi.yaml 与 core/api/app.py 的 ROUTES 双向比对。
+
+路由的运行时真源是 ``core/api/app.py`` 的 ``API_PREFIX`` 与 ``ROUTES``；客户端侧手写
+规格 ``contracts/spec/openapi.yaml`` 是同一操作面的文档形态。两者在操作集（方法加路径）、
+路径参数名与 operationId 唯一性上逐条相等，脱节即门禁红。
+
+规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads``
+读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
+
+差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、
+operationId 重复。退出码 0 一致、1 有差异、2 规格缺失或结构非法。
+
+用法：
+    python scripts/check_contract_spec.py [--spec 路径]
+
+退出码：
+    0  规格与 ROUTES 一致
+    1  有差异（缺条目、多条目、方法不符、路径参数名不符、operationId 重复）
+    2  规格缺失、不是 JSON 或结构非法
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, OSError, ValueError):
+    # 无控制台或重定向到不支持重配的流时退回默认编码，不阻断检查。
+    pass
+
+_ROOT = Path(__file__).resolve().parent.parent
+SPEC_PATH = _ROOT / "contracts" / "spec" / "openapi.yaml"
+SPEC_LABEL = "contracts/spec/openapi.yaml"
+METHODS = ("get", "post", "put", "patch", "delete")
+USAGE = """用法：python scripts/check_contract_spec.py [--spec 路径]
+
+把手写规格 contracts/spec/openapi.yaml 的操作集、方法与路径参数名对账
+core/api/app.py 的 ROUTES，双向差异逐条打印。默认检查仓库内的规格文件；
+--spec 指向别的文件，用于核对假件。
+
+退出码：0 一致；1 有差异；2 规格缺失或结构非法。"""
+
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from core.api.app import API_PREFIX, ROUTES  # noqa: E402
+
+_TEMPLATE = re.compile(r"\{([^{}/]+)\}")
+
+
+class SpecError(Exception):
+    """规格读不出来或结构不成立：检查无法进行，与「有差异」区分。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """一条操作：方法与完整路径，``params`` 是路径模板里的参数名。"""
+
+    method: str
+    path: str
+    params: tuple[str, ...]
+    operation_id: str = ""
+
+
+def route_entries() -> list[Entry]:
+    """ROUTES 派生的操作清单：路径为 ``API_PREFIX`` 加路由段，参数名取自 ``{name}`` 段。"""
+    entries: list[Entry] = []
+    for route in ROUTES:
+        path = API_PREFIX + "/" + "/".join(route.segments)
+        entries.append(Entry(route.method.upper(), path, _template_params(path)))
+    return entries
+
+
+def spec_entries(document: dict[str, object]) -> list[Entry]:
+    """规格里的操作清单；缺段、未知方法键或 operation 不合法时抛 SpecError。"""
+    paths = document.get("paths")
+    if not isinstance(paths, dict) or not paths:
+        raise SpecError("paths 缺失或为空")
+    entries: list[Entry] = []
+    for path, item in paths.items():
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise SpecError(f"路径必须以 / 开头：{path!r}")
+        if not isinstance(item, dict):
+            raise SpecError(f"{path} 下必须是方法对象")
+        for method, operation in item.items():
+            if method not in METHODS:
+                raise SpecError(f"{path} 下出现未知方法键：{method!r}")
+            entries.append(_entry(path, method, operation))
+    return entries
+
+
+def load_spec(path: Path) -> dict[str, object]:
+    """读规格并核对三段与自述字段；不是 JSON 或结构不成立时抛 SpecError。"""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise SpecError(f"读不了规格 {path}：{error}") from error
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise SpecError(f"规格不是 JSON 语法（{path}）：{error}") from error
+    if not isinstance(document, dict):
+        raise SpecError("规格顶层必须是对象")
+    for key in ("openapi", "x-spec-format"):
+        value = document.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise SpecError(f"规格缺 {key} 或不是非空字符串")
+    if not isinstance(document.get("info"), dict):
+        raise SpecError("规格缺 info 段")
+    return document
+
+
+def duplicate_ids(entries: Iterable[Entry]) -> list[str]:
+    """operationId 在全规格里唯一；重复时逐条列出同名的操作。"""
+    seen: dict[str, list[str]] = {}
+    for entry in entries:
+        seen.setdefault(entry.operation_id, []).append(f"{entry.method} {entry.path}")
+    return [
+        f"operationId 重复：{name} 出现在 " + "、".join(paths)
+        for name, paths in sorted(seen.items())
+        if len(paths) > 1
+    ]
+
+
+def compare(routes: Iterable[Entry], spec: Iterable[Entry]) -> list[str]:
+    """双向差异：缺条目、多条目、方法不符、路径参数名不符；一致返回空列表。"""
+    route_groups = _group(routes)
+    spec_groups = _group(spec)
+    lines: list[str] = []
+    for shape in sorted(set(route_groups) | set(spec_groups)):
+        routes_here = route_groups.get(shape, [])
+        spec_here = spec_groups.get(shape, [])
+        lines.extend(_compare_group(shape, routes_here, spec_here))
+    return lines
+
+
+def report(routes: list[Entry], spec: list[Entry], lines: list[str]) -> None:
+    """差异逐条打印；一致时打印操作数与带路径参数的操作数。"""
+    if not lines:
+        params = sum(1 for entry in routes if entry.params)
+        print(
+            f"契约规格对账：PASS（操作 {len(routes)} 条，"
+            f"其中带路径参数 {params} 条；operationId 唯一）"
+        )
+        return
+    print(
+        f"契约规格对账：FAIL（ROUTES {len(routes)} 条、规格 {len(spec)} 条，差异 {len(lines)} 处）"
+    )
+    for line in lines:
+        print(f"  {line}")
+    print(
+        "改法：逐条改 "
+        f"{SPEC_LABEL}，使操作集、方法与路径参数名跟 core/api/app.py 的 ROUTES 相等；"
+        "规格由人手写，不从 ROUTES 生成。"
+    )
+
+
+def _template_params(path: str) -> tuple[str, ...]:
+    """路径模板里的参数名，按出现顺序。"""
+    return tuple(_TEMPLATE.findall(path))
+
+
+def _shape(path: str) -> str:
+    """路径模板归一：参数段一律换成 ``{}``，用于认出「同一路径、参数名不同」。"""
+    return _TEMPLATE.sub("{}", path)
+
+
+def _group(entries: Iterable[Entry]) -> dict[str, list[Entry]]:
+    """按路径形态分组；同一形态下的多个方法留在同一组里比。"""
+    groups: dict[str, list[Entry]] = {}
+    for entry in entries:
+        groups.setdefault(_shape(entry.path), []).append(entry)
+    return groups
+
+
+def _entry(path: str, method: str, operation: object) -> Entry:
+    """一条 operation 的取值与合法性；缺字段或参数声明不符模板都算结构非法。"""
+    where = f"{method.upper()} {path}"
+    if not isinstance(operation, dict):
+        raise SpecError(f"{where} 的 operation 必须是对象")
+    operation_id = _require_text(operation, "operationId", where)
+    _require_text(operation, "summary", where)
+    _require_success(operation, where)
+    params = _template_params(path)
+    declared = _declared_params(operation, where)
+    if set(declared) != set(params):
+        raise SpecError(f"{where} 的路径参数声明 {sorted(declared)} 与模板 {sorted(params)} 不一致")
+    return Entry(method.upper(), path, params, operation_id)
+
+
+def _require_text(operation: dict[str, object], key: str, where: str) -> str:
+    """operation 的必填文本字段：缺失或空白都算结构非法。"""
+    value = operation.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise SpecError(f"{where} 缺 {key} 或不是非空字符串")
+    return value
+
+
+def _require_success(operation: dict[str, object], where: str) -> None:
+    """operation 至少有一个 2xx 应答条目。"""
+    responses = operation.get("responses")
+    if not isinstance(responses, dict):
+        raise SpecError(f"{where} 缺 responses")
+    if not any(str(code).startswith("2") for code in responses):
+        raise SpecError(f"{where} 的 responses 里没有 2xx 条目")
+
+
+def _declared_params(operation: dict[str, object], where: str) -> tuple[str, ...]:
+    """operation 里 ``in: path`` 的参数名；声明形态不合规即结构非法。"""
+    raw = operation.get("parameters", [])
+    if not isinstance(raw, list):
+        raise SpecError(f"{where} 的 parameters 必须是数组")
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise SpecError(f"{where} 的 parameters 条目必须是对象")
+        if item.get("in") != "path":
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or not name:
+            raise SpecError(f"{where} 的路径参数缺 name")
+        if item.get("required") is not True:
+            raise SpecError(f"{where} 的路径参数 {name} 必须 required: true")
+        schema = item.get("schema")
+        if not isinstance(schema, dict) or schema.get("type") != "string":
+            raise SpecError(f"{where} 的路径参数 {name} 的 schema.type 必须是 string")
+        names.append(name)
+    return tuple(names)
+
+
+def _shown(entries: dict[str, Entry], methods: Iterable[str]) -> str:
+    """差异行里的「方法 路径」写法：方法大写、路径带参数占位。"""
+    return "、".join(f"{method} {entries[method].path}" for method in methods)
+
+
+def _param_names(params: tuple[str, ...]) -> str:
+    """参数名清单的展示形态；没有参数时明说，避免空括号。"""
+    return "{" + "}、{".join(params) + "}" if params else "无参数"
+
+
+def _compare_group(shape: str, routes: list[Entry], spec: list[Entry]) -> list[str]:
+    """同一路径形态的三类差异：只有一侧、方法集合不同、路径参数名不同。"""
+    if not spec:
+        return [f"缺条目：{entry.method} {entry.path}（规格里没有）" for entry in routes]
+    if not routes:
+        return [f"多条目：{entry.method} {entry.path}（ROUTES 里没有）" for entry in spec]
+    route_by = {entry.method: entry for entry in routes}
+    spec_by = {entry.method: entry for entry in spec}
+    missing = sorted(set(route_by) - set(spec_by))
+    extra = sorted(set(spec_by) - set(route_by))
+    lines: list[str] = []
+    if missing and extra:
+        lines.append(
+            f"方法不符：{shape} —— 规格写 {_shown(spec_by, extra)}，"
+            f"ROUTES 要 {_shown(route_by, missing)}"
+        )
+    else:
+        lines.extend(f"缺条目：{method} {route_by[method].path}" for method in missing)
+        lines.extend(f"多条目：{method} {spec_by[method].path}" for method in extra)
+    for method in sorted(set(route_by) & set(spec_by)):
+        lines.extend(_param_lines(route_by[method], spec_by[method]))
+    return lines
+
+
+def _param_lines(route: Entry, spec: Entry) -> list[str]:
+    """路径参数名对账：参数集合不同时给出双方参数名。"""
+    if set(route.params) == set(spec.params):
+        return []
+    return [
+        f"路径参数名不符：{route.method} {route.path} —— "
+        f"规格写 {_param_names(spec.params)}，ROUTES 要 {_param_names(route.params)}"
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """入口：读规格、双向比对、打印差异；退出码 0 一致、1 差异、2 规格不成立。"""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if any(flag in arguments for flag in ("-h", "--help")):
+        print(USAGE)
+        return 0
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--spec", type=Path, default=SPEC_PATH)
+    try:
+        parsed = parser.parse_args(arguments)
+    except SystemExit:
+        print(USAGE)
+        return 2
+    try:
+        spec = spec_entries(load_spec(parsed.spec))
+    except SpecError as error:
+        print(f"规格不成立：{error}", file=sys.stderr)
+        return 2
+    routes = route_entries()
+    lines = duplicate_ids(spec) + compare(routes, spec)
+    report(routes, spec, lines)
+    return 1 if lines else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

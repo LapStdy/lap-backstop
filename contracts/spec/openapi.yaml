@@ -1,0 +1,371 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "lap-backstop HTTP 操作面",
+    "version": "1.0.0",
+    "description": "客户端侧手写的 HTTP 操作面规格：路径由 API_PREFIX 加路由段拼成，参数段写成 {name}，方法与 core/api/app.py 的 ROUTES 逐条对账。"
+  },
+  "x-spec-format": "内容为 JSON 语法，同时是合法 YAML；零依赖门禁按 JSON 解析（json.loads），不引 YAML 解析器。",
+  "paths": {
+    "/api/v1/advisor/suggest": {
+      "post": {
+        "operationId": "postAdvisorSuggest",
+        "summary": "请求一次 AI 建议；三路径缺席时返回 200 与 disabled 弃权应答。",
+        "responses": {
+          "200": {"description": "建议或弃权应答；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/environments": {
+      "get": {
+        "operationId": "listEnvironments",
+        "summary": "环境列表。",
+        "responses": {
+          "200": {"description": "环境列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/environments/{id}": {
+      "get": {
+        "operationId": "getEnvironment",
+        "summary": "环境详情与状态。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "环境详情；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/environments/{id}/prepare": {
+      "post": {
+        "operationId": "postEnvironmentPrepare",
+        "summary": "手动预热：把环境带向 ready；环境 busy 时按 409 拒绝。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "预热请求的结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/environments/{id}/reset": {
+      "post": {
+        "operationId": "postEnvironmentReset",
+        "summary": "手动复位：任何状态先回 booting，成功后等探针确认 ready。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "复位请求的结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/export": {
+      "get": {
+        "operationId": "getExport",
+        "summary": "导出 zip：settings、plugins、job_templates、schedules 与 runs 摘要。",
+        "responses": {
+          "200": {"description": "zip 字节流；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "服务存活与自身信息；能力清单由路由表派生。",
+        "responses": {
+          "200": {"description": "存活信息与能力清单；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/host/drain": {
+      "post": {
+        "operationId": "postHostDrain",
+        "summary": "请求排水停机：置位停机事件，调度停止接新作业，在跑作业到阶段边界收尾。",
+        "responses": {
+          "200": {"description": "排水受理结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/host/tasks/register": {
+      "post": {
+        "operationId": "postHostTasksRegister",
+        "summary": "按定义文件重新注册计划任务清单，返回逐任务结果。",
+        "responses": {
+          "200": {"description": "逐任务的注册结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/job-templates": {
+      "get": {
+        "operationId": "listTemplates",
+        "summary": "模板列表，按创建时间排序；config 的凭据键在应答里置 null。",
+        "responses": {
+          "200": {"description": "模板列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "post": {
+        "operationId": "createTemplate",
+        "summary": "新建模板；字段缺省取空 payload 与启用态，config 按插件 schema 校验。",
+        "responses": {
+          "200": {"description": "新建的模板；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/job-templates/{id}": {
+      "get": {
+        "operationId": "getTemplate",
+        "summary": "模板详情；应答带内容 ETag，config 凭据键置 null。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "模板详情；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "put": {
+        "operationId": "putTemplate",
+        "summary": "整行替换修改；带 If-Match 时校验当前 ETag，合并后的 config 按插件 schema 校验。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "修改后的模板；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteTemplate",
+        "summary": "删除模板；仍被调度或运行引用时按 E_CONFLICT 拒绝。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "删除结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "summary": "通知记录列表；端点只读、不写事件。",
+        "responses": {
+          "200": {"description": "通知记录列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "operationId": "postNotificationTest",
+        "summary": "测试通知渠道：单次真实投递，结果结构化返回。",
+        "responses": {
+          "200": {"description": "投递结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/plugins": {
+      "get": {
+        "operationId": "listPlugins",
+        "summary": "插件列表。",
+        "responses": {
+          "200": {"description": "插件列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "get": {
+        "operationId": "getPlugin",
+        "summary": "插件详情。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "插件详情；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/config": {
+      "get": {
+        "operationId": "getPluginConfig",
+        "summary": "当前插件配置与修订号；应答带内容 ETag，凭据键置 null。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "当前配置与修订号；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "put": {
+        "operationId": "putPluginConfig",
+        "summary": "整份覆盖当前配置；带 If-Match 时校验修订版本，成功返回新修订号。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "新修订号；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/schema": {
+      "get": {
+        "operationId": "getPluginSchema",
+        "summary": "插件配置 JSON Schema；契约以 plugins.config_schema 为准。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "配置 JSON Schema；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/resources": {
+      "get": {
+        "operationId": "listResources",
+        "summary": "资源列表。",
+        "responses": {
+          "200": {"description": "资源列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/resources/leases": {
+      "get": {
+        "operationId": "listLeases",
+        "summary": "租约列表。",
+        "responses": {
+          "200": {"description": "租约列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/runs": {
+      "get": {
+        "operationId": "listRuns",
+        "summary": "运行列表；支持 state、template_id、since、until 与 limit。",
+        "responses": {
+          "200": {"description": "运行列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}": {
+      "get": {
+        "operationId": "getRun",
+        "summary": "运行详情：运行本身加阶段、证据与结论。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "运行详情；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}/evidence/{name}": {
+      "get": {
+        "operationId": "getEvidenceFile",
+        "summary": "按证据 id 取回证据文件字节；只认本运行的证据，不跨运行泄露。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}},
+          {"in": "path", "name": "name", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "证据文件字节；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/runs/{id}/stop": {
+      "post": {
+        "operationId": "stopRun",
+        "summary": "叫停运行：排队或未开始的立即取消，其余在阶段边界生效。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "叫停受理结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/schedules": {
+      "get": {
+        "operationId": "listSchedules",
+        "summary": "调度列表，按创建时间排序。",
+        "responses": {
+          "200": {"description": "调度列表；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "post": {
+        "operationId": "createSchedule",
+        "summary": "新建调度；带 Idempotency-Key 时按 key 幂等。",
+        "responses": {
+          "200": {"description": "新建的调度；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/schedules/{id}": {
+      "get": {
+        "operationId": "getSchedule",
+        "summary": "调度详情；应答带内容 ETag，供 PUT 的 If-Match 使用。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "调度详情；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "put": {
+        "operationId": "putSchedule",
+        "summary": "整行替换修改；带 If-Match 时校验当前 ETag，不符按 E_CONFLICT 拒绝。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "修改后的调度；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteSchedule",
+        "summary": "删除调度；仍被运行记录引用时按 E_CONFLICT 拒绝。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "删除结果；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/schedules/{id}/run": {
+      "post": {
+        "operationId": "runScheduleNow",
+        "summary": "手动立即跑一次；必须带 Idempotency-Key，同一键重复提交返回同一运行。",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "本次运行的标识；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "summary": "全部配置项；凭据键只回键名、值为 null。",
+        "responses": {
+          "200": {"description": "全部配置项；错误码口径见 docs/04-契约-接口.md"}
+        }
+      },
+      "put": {
+        "operationId": "putSettings",
+        "summary": "整批写入配置项并按 GET 口径回读全量，写后即可见。",
+        "responses": {
+          "200": {"description": "写入后的全量配置；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "当前运行、队列、环境状态与最近结论。",
+        "responses": {
+          "200": {"description": "状态摘要；错误码口径见 docs/04-契约-接口.md"}
+        }
+      }
+    }
+  }
+}

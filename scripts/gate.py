@@ -54,6 +54,7 @@ class Plan:
     mode: str
     reason: str
     skipped: tuple[str, ...]
+    names: tuple[str, ...] = ()
 
 
 def _env() -> dict[str, str]:
@@ -97,6 +98,11 @@ def _axis_gen_docs_check() -> list[str]:
 def _axis_gen_tokens_check() -> list[str]:
     """令牌对账轴：CSS 自定义属性与 Compose 主题两件产物必须等于真源的重算结果。"""
     return [sys.executable, "scripts/gen_tokens.py", "--check"]
+
+
+def _axis_contract_spec() -> list[str]:
+    """契约规格对账轴：手写规格的操作集、方法与路径参数名必须等于 ROUTES。"""
+    return [sys.executable, "scripts/check_contract_spec.py"]
 
 
 def _axis_doc_links() -> list[str]:
@@ -159,6 +165,7 @@ AXES: tuple[Axis, ...] = (
     Axis("契约检查", _axis_contracts, in_docs=True),
     Axis("生成物一致性", _axis_gen_docs_check, in_docs=True),
     Axis("令牌对账", _axis_gen_tokens_check, in_docs=True),
+    Axis("契约规格对账", _axis_contract_spec, in_docs=True),
     Axis("文档链接", _axis_doc_links, in_docs=True),
     Axis("结构上限", _axis_structure),
     Axis("项目结构", _axis_project_structure, in_docs=True),
@@ -205,6 +212,7 @@ def axes(selection: object) -> Plan:
     else:
         chosen = AXES
     plan = tuple(tuple(_axis_command(spec, tests)) for spec in chosen)
+    names = tuple(spec.name for spec in chosen)
     if mode == DOCS_MODE:
         skipped: tuple[str, ...] = _SKIPPED_WITHOUT_PY
     elif mode == AFFECTED_MODE:
@@ -213,7 +221,7 @@ def axes(selection: object) -> Plan:
         skipped = tuple(spec.name for spec in AXES if spec.takes_tests)
     else:
         skipped = ()
-    return Plan(plan, mode, reason, skipped)
+    return Plan(plan, mode, reason, skipped, names)
 
 
 def build_plan(argv: list[str]) -> Plan:
@@ -289,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
     plan = build_plan(arguments)
     print(describe(plan))
     if "--dry-run" in arguments:
+        print("轴：" + "、".join(plan.names))
         for command in plan.commands:
             print("$ " + " ".join(command))
         return 0
