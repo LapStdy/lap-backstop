@@ -5,18 +5,25 @@
 check_contracts 检查 docs 对契约的重复定义、gen_docs --check 检查 docs/_generated
 生成物与代码事实一致、check_doc_links 检查相对链接目标与篇号一致性、check_structure
 检查结构上限、check_project_structure 检查项目结构白名单，五者都排在
-check_artifacts 之前。
+check_artifacts 之前。云端 CI 的 `.github/workflows/checks.yml` 只调
+`python scripts/gate.py --static`，run 行文本由本文件锁住，不让轴清单在 workflow
+里另抄一份。
 """
 
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "gate.py"
+_WORKFLOW_PATH = _REPO_ROOT / ".github" / "workflows" / "checks.yml"
+_GATE_STATIC_STEP = "python scripts/gate.py --static"
+_CHECKER_PROGRAMS = frozenset({"ruff", "mypy", "pytest", "lint-imports"})
+_SHELL_SEPARATORS = re.compile(r"&&|\|\||[;|]")
 
 
 def _load_gate() -> Any:
@@ -194,3 +201,60 @@ def test_static_dry_run_prints_static_axes_only(capsys: Any) -> None:
     assert gate.main(["--static", "--dry-run"]) == 0
     printed = capsys.readouterr().out
     assert _printed_commands(printed) == [" ".join(command) for command in _static_axis_commands()]
+
+
+def _workflow_run_commands() -> list[str]:
+    """取出 workflow 里每个 run 的 shell 命令行：内联值与块标量都算，注释行不算。
+
+    只读文本不解析 YAML，编辑缩进、空行与注释都不影响结论。
+    """
+    commands: list[str] = []
+    block_indent: int | None = None
+    for raw in _WORKFLOW_PATH.read_text(encoding="utf-8").splitlines():
+        indent = len(raw) - len(raw.lstrip())
+        stripped = raw.strip()
+        if block_indent is not None:
+            if stripped and indent > block_indent:
+                if not stripped.startswith("#"):
+                    commands.append(stripped)
+                continue
+            block_indent = None
+        if not stripped.startswith("run:"):
+            continue
+        value = stripped[len("run:") :].strip()
+        if value in ("", "|", "|+", "|-", ">", ">+", ">-"):
+            block_indent = indent
+        else:
+            commands.append(value.strip("'\""))
+    return commands
+
+
+def _shell_commands() -> list[str]:
+    """把 run 行拆成单条命令并压掉多余空格，便于按命令而不是按整行比对。"""
+    segments = (
+        segment.strip()
+        for command in _workflow_run_commands()
+        for segment in _SHELL_SEPARATORS.split(command)
+    )
+    return [" ".join(segment.split()) for segment in segments if segment.strip()]
+
+
+def _command_program(command: str) -> str:
+    """一条 shell 命令实际调用的程序名：``python -m ruff`` 取 ``ruff``。"""
+    tokens = command.split()
+    if len(tokens) >= 3 and tokens[0] in ("python", "python3") and tokens[1] == "-m":
+        return tokens[2]
+    return tokens[0] if tokens else ""
+
+
+def test_ci_workflow_calls_gate_static_without_hand_copied_checks() -> None:
+    """云端 CI 只调 gate.py --static：轴清单真源在 gate.AXES，workflow 不另抄命令。"""
+    assert _WORKFLOW_PATH.is_file()
+    commands = _shell_commands()
+    assert _GATE_STATIC_STEP in commands
+    programs = {_command_program(command) for command in commands}
+    assert programs & _CHECKER_PROGRAMS == set()
+    referenced_scripts = {
+        token for command in commands for token in command.split() if token.endswith(".py")
+    }
+    assert referenced_scripts <= {"scripts/gate.py"}

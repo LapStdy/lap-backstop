@@ -124,7 +124,7 @@ def parse_root_argument(arguments: list[str]) -> Path | None:
     while index < len(arguments):
         argument = arguments[index]
         if argument == "--root":
-            if index + 1 >= len(arguments):
+            if index + 1 >= len(arguments) or not arguments[index + 1]:
                 raise ValueError("--root 需要一个仓库根路径")
             root = Path(arguments[index + 1])
             index += 2
