@@ -37,14 +37,14 @@ Copyright (C) 2026 LapStdy
    - 仓库：<https://github.com/google/fonts/tree/main/ofl/chakrapetch>
    - 许可：SIL Open Font License 1.1；全文见 <https://github.com/google/fonts/blob/main/ofl/chakrapetch/OFL.txt>，版权归 The Chakra Petch Project Authors。
    - 版本：未固定版本（Google Fonts 联网加载，引用不带版本号）。
-   - 引用方式：前端风格对照件 `docs/frontend/prototype/style-comparator.html` 通过 Google Fonts CSS 联网加载，用作界面标题字体；仓库不含字体文件副本。
+   - 引用方式：前端风格对照件 `docs/frontend/prototype/style-comparator.html` 通过 Google Fonts 联网加载（样式表 <https://fonts.googleapis.com/css2?family=Chakra+Petch>，字体文件 <https://fonts.gstatic.com>），用作界面标题字体；仓库不含字体文件副本。
    - 义务：随发布件打包字体文件时，随附 OFL 1.1 全文与版权声明；不得单独售卖字体。
 
 5. Share Tech Mono（字体）
    - 仓库：<https://github.com/google/fonts/tree/main/ofl/sharetechmono>
    - 许可：SIL Open Font License 1.1；全文见 <https://github.com/google/fonts/blob/main/ofl/sharetechmono/OFL.txt>，版权归 Carrois Type Design 与 Ralph du Carrois。
    - 版本：未固定版本（Google Fonts 联网加载，引用不带版本号）。
-   - 引用方式：同一页面的等宽字体，通过 Google Fonts CSS 联网加载；仓库不含字体文件副本。
+   - 引用方式：同一页面的等宽字体，通过 Google Fonts 联网加载（样式表 <https://fonts.googleapis.com/css2?family=Share+Tech+Mono>，字体文件 <https://fonts.gstatic.com>）；仓库不含字体文件副本。
    - 义务：随发布件打包字体文件时，随附 OFL 1.1 全文与版权声明；不得单独售卖字体。
 
 6. d3-array
