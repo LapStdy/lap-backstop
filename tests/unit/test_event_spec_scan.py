@@ -1,11 +1,12 @@
 """事件写点与写点对账用例：扫描器认得哪些写点，检查器拿它怎么判红。
 
 扫描器把 ``core/``、``storage/`` 里的 ``append_global``／``append_run`` 写点按 ``EventType``
-成员归并成载荷键集，契约规格对账拿它当事件键集的真源。前半用临时源码树锁住四种形状：
-字面量 dict、``**`` 展开的同模块 helper、经函数参数传入的载荷（回查调用点），以及追不动的
-变量载荷与三元事件名——追不动的必须进未解析清单并带 ``路径:行`` 与原因，静默丢会让检查器
-把真写出的键判成「多属性」。后半是检查器侧的写点对账：schema 多键、写点多键、载荷类型
-声明了却没人写、只进 SSE 帧的心跳，以及仓内真件两两一致。
+成员归并成载荷键集，契约规格对账拿它当事件键集的真源。前半用临时源码树锁住五种形状：
+字面量 dict、``**`` 展开的同模块 helper、经函数参数传入的载荷（回查调用点）、注解赋值的
+字面量载荷、经 ``for`` 目标转发的事件名与载荷——追不动的必须进未解析清单并带 ``路径:行``
+与原因，静默丢会让检查器把真写出的键判成「多属性」。后半是检查器侧的写点对账：事件按
+对账依据分写点、帧面、无写点、写点未解析四类，schema 多键、写点多键、载荷类型声明了却
+没人写、只进 SSE 帧的心跳，以及仓内真件两两一致；「无写点」只用于真的没有写点的事件。
 
 检查器自己的形状与路由用例在 ``test_check_contract_spec.py``；那边已顶到模块 500 行的规模
 上限，写点对账的用例与假源码树放在这里，共用同一份假件构造。
@@ -13,6 +14,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import shutil
 from pathlib import Path
@@ -99,6 +101,38 @@ def record(log) -> None:
 """
 
 
+# 假写点：载荷是注解赋值的字面量，能不能认出取决于绑定形态是否都被追到。
+_ANNOTATED_PAYLOAD_SOURCE = """from contracts import EventType
+
+
+def record(log) -> None:
+    fields: dict[str, object] = {"run_id": "r", "purpose": "p", "reason": "why"}
+    log.append_global(EventType.HOST_EVENT, fields, at=None)
+"""
+
+# 假写点：事件名与载荷经 for 目标转发，写点实参是参数，成员要从同模块调用点追出来。
+_FORWARDED_SOURCE = """from contracts import EventType
+
+
+def forward(log, events) -> None:
+    for event, payload in events:
+        log.append_run("r", event, payload)
+
+
+def caller(log) -> None:
+    forward(log, ((EventType.HOST_EVENT, {"detail": "d"}),))
+"""
+
+# 合法绑定形态：注解赋值、普通赋值、for 目标与推导式目标各一，供绑定识别用例逐一核对。
+_BINDING_FORMS_SOURCE = """def sample(rows) -> None:
+    annotated: dict[str, int] = {"a": 1}
+    assigned = {"b": 2}
+    for loop_bound in ({"c": 3},):
+        pass
+    comprehension = [item for comp_bound in rows]
+"""
+
+
 def _source_tree(tmp_path: Path, files: dict[str, str]) -> Path:
     """把假源码写进临时目录，返回扫描根；根下按文件相对路径落盘。"""
     root = tmp_path / "core"
@@ -142,6 +176,49 @@ def test_scan_collects_literal_write_sites(tmp_path: Path) -> None:
     assert result.keys["CORE_EVENT"] == frozenset({"event", "detail", "payload"})
     assert result.unresolved == ()
     assert result.sites == 2
+
+
+def test_annotated_payload_assignment_is_resolved(tmp_path: Path) -> None:
+    """注解赋值的字面量载荷与普通赋值同解：``fields: dict[str, object] = {…}`` 的键集照样追出。"""
+    root = _source_tree(tmp_path, {"sample.py": _ANNOTATED_PAYLOAD_SOURCE})
+
+    result = scan([root])
+
+    assert result.keys["HOST_EVENT"] == frozenset({"run_id", "purpose", "reason"})
+    assert result.unresolved == ()
+
+
+def test_for_target_forwards_event_members(tmp_path: Path) -> None:
+    """for 目标转发的事件名：键集追不出，成员从同模块调用点追出，分类进「写点未解析」。"""
+    root = _source_tree(tmp_path, {"sample.py": _FORWARDED_SOURCE})
+
+    result = scan([root])
+
+    assert result.keys == {}
+    assert len(result.unresolved) == 1
+    site = result.unresolved[0]
+    assert site.event is None
+    assert site.members == frozenset({"HOST_EVENT"})
+    categories = result.categories(
+        {"host.event": "HOST_EVENT", "deprecation.used": "DEPRECATION_USED"}
+    )
+    assert categories["host.event"] == event_spec_scan.UNRESOLVED
+    assert categories["deprecation.used"] == event_spec_scan.DECLARED
+
+
+def test_binding_forms_are_followed() -> None:
+    """名字的唯一绑定值取右侧表达式：注解赋值、普通赋值、for 目标与推导式目标四种都认。"""
+    tree = ast.parse(_BINDING_FORMS_SOURCE)
+    func = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef))
+    forms = {
+        name: event_spec_scan._assigned(func, name)
+        for name in ("annotated", "assigned", "loop_bound", "comp_bound")
+    }
+
+    assert isinstance(forms["annotated"], ast.Dict)
+    assert isinstance(forms["assigned"], ast.Dict)
+    assert isinstance(forms["loop_bound"], ast.Tuple)
+    assert isinstance(forms["comp_bound"], ast.Name) and forms["comp_bound"].id == "rows"
 
 
 def test_unresolved_sites_are_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -259,3 +336,63 @@ def test_real_event_schemas_match_write_sites(capsys: pytest.CaptureFixture[str]
     assert "多属性：" not in printed
     assert "写点分类：" in printed
     assert f"未解析 {len(result.unresolved)} 处" in printed
+
+
+def test_repo_events_are_categorised_by_write_evidence() -> None:
+    """真件四类各归其位：有写点但键集认不出的事件单列，不并进「无写点」。"""
+    result = scan([_REPO_ROOT / "core", _REPO_ROOT / "storage"])
+    categories = result.categories(check_contract_spec.MEMBER_OF)
+    unresolved = {
+        "advisor.budget_exhausted",
+        "advisor.degraded",
+        "advisor.rejected",
+        "advisor.requested",
+        "advisor.responded",
+        "notify.failed",
+        "notify.sent",
+    }
+
+    assert {
+        event for event, label in categories.items() if label == event_spec_scan.UNRESOLVED
+    } == unresolved
+    assert {event for event, label in categories.items() if label == event_spec_scan.DECLARED} == {
+        "deprecation.used",
+        "host.state",
+    }
+    assert categories["advisor.disabled"] == event_spec_scan.WRITE
+    assert categories["heartbeat"] == event_spec_scan.FRAME
+    assert result.written >= {check_contract_spec.MEMBER_OF[event] for event in unresolved}
+
+
+def test_report_names_four_categories(capsys: pytest.CaptureFixture[str]) -> None:
+    """PASS 报告四类各自计数点名；降级按载荷声明对账的事件给出一行提示。"""
+    assert check_contract_spec.main([]) == 0
+    printed = capsys.readouterr().out
+
+    assert "写点 23 份、帧面 1 份、无写点 2 份、写点未解析 7 份" in printed
+    assert "无写点：deprecation.used、host.state" in printed
+    assert "写点未解析：advisor.budget_exhausted、advisor.degraded、advisor.rejected" in printed
+    assert "notify.failed、notify.sent" in printed
+    assert "写点未解析：advisor.disabled" not in printed
+    assert "这些事件按载荷声明对账，写点侧未覆盖" in printed
+
+
+def test_report_skips_degrade_hint_without_unresolved_sites(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """写点未解析为 0 份时不打印降级提示：只有真没有写点的事件才叫「无写点」。"""
+    result = event_spec_scan.ScanResult(
+        keys={"HOST_EVENT": frozenset({"detail"})},
+        unresolved=(),
+        frames=frozenset(),
+        sites=1,
+        written=frozenset({"HOST_EVENT"}),
+    )
+    check_contract_spec.report_write_sites(
+        {"host.event": event_spec_scan.WRITE, "host.state": event_spec_scan.DECLARED}, result
+    )
+    printed = capsys.readouterr().out
+
+    assert "写点 1 份、帧面 0 份、无写点 1 份、写点未解析 0 份" in printed
+    assert "无写点：host.state" in printed
+    assert "按载荷声明对账" not in printed

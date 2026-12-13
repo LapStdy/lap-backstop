@@ -8,7 +8,8 @@
 或函数参数传入，这几种追一层（参数回查同模块调用点）。追不动的不猜：进未解析清单由检查器
 逐条打印，不静默当成空键集——键集少了会把真写出的键判成「多属性」，比漏报更难查。
 
-帧面事件（只进 SSE 帧、不落库）与写点分开计，供检查器把「不写库」与「没有写点」分开对账。
+帧面事件（只进 SSE 帧、不落库）、有写点但键集认不出的、真没有写点的分开计，供检查器各自计数
+点名——扫不动的写点不许报成「无写点」。
 
 用法：python scripts/event_spec_scan.py [--root 目录 ...]
 """
@@ -30,10 +31,11 @@ if _reconfigure is not None:
 WRITE_CALLS: Mapping[str, tuple[int, int]] = {"append_global": (0, 1), "append_run": (1, 2)}
 FRAME_CALL = "sse_frame"
 MAX_DEPTH = 6
-# 事件的对账依据：有写点、只在帧里、两者都没有。
+# 事件的对账依据：有写点、只在帧里、真没有写点、有写点但键集认不出。
 WRITE = "写点"
 FRAME = "帧面"
 DECLARED = "无写点"
+UNRESOLVED = "写点未解析"
 USAGE = """用法：python scripts/event_spec_scan.py [--root 目录 ...]
 
 静态扫描事件写点，打印每个事件的载荷键集并集与未解析写点清单。
@@ -42,13 +44,19 @@ USAGE = """用法：python scripts/event_spec_scan.py [--root 目录 ...]
 
 @dataclass(frozen=True, slots=True)
 class WriteSite:
-    """一处写点；事件名与键集各自可能认不出，认不出的带着原因进未解析清单。"""
+    """一处写点；事件名与键集各自可能认不出，认不出的带着原因进未解析清单。
+
+    ``members`` 是事件表达式可能写出的事件成员名并集：事件实参是变量或三元时 ``event``
+    认不出，成员却还能从同模块调用点追出来，供分类把「有写点但键集认不出」与「真没有写点」
+    分开。追不出时是空集，宁可算无写点，不猜。
+    """
 
     path: str
     line: int
     event: str | None
     keys: frozenset[str] | None
     reason: str
+    members: frozenset[str] = frozenset()
 
     def where(self) -> str:
         """人能照着跳的位置：``路径:行``。"""
@@ -57,21 +65,32 @@ class WriteSite:
 
 @dataclass(frozen=True, slots=True)
 class ScanResult:
-    """一次扫描的全部产出：按事件归并的键集、未解析写点、帧面事件名与写点总数。"""
+    """一次扫描的全部产出：按事件归并的键集、未解析写点、帧面事件名、写点总数与写点事件。
+
+    ``written`` 是写点出现过的全部事件成员名（含键集未解析的那些），分类时用来区分扫描边界。
+    """
 
     keys: Mapping[str, frozenset[str]]
     unresolved: tuple[WriteSite, ...]
     frames: frozenset[str]
     sites: int
+    written: frozenset[str]
 
     def categories(self, events: Mapping[str, str]) -> dict[str, str]:
         """按事件清单（事件取值 → 成员名）说明每个事件靠什么对账。
 
         写点写出的键集才是运行时真正落库的字段，有就用它；只在 SSE 帧里出现的事件不落库，
-        没有写点可依；其余没有可用写点的事件同样退回载荷类型注解。
+        没有写点可依；写点扫到了、键集却认不出的事件也退回载荷类型注解，但与真没有写点的分开
+        计数——把扫不动的写点报成「无写点」会把对账的边界说小，排障时找不到写点在哪。
         """
         return {
-            value: WRITE if member in self.keys else FRAME if value in self.frames else DECLARED
+            value: WRITE
+            if member in self.keys
+            else FRAME
+            if value in self.frames
+            else UNRESOLVED
+            if member in self.written
+            else DECLARED
             for value, member in events.items()
         }
 
@@ -172,6 +191,7 @@ def scan(roots: Iterable[Path]) -> ScanResult:
     keys: dict[str, set[str]] = {}
     unresolved: list[WriteSite] = []
     frames: set[str] = set()
+    written: set[str] = set()
     sites = 0
     for root in roots:
         for path in sorted(root.rglob("*.py")):
@@ -181,13 +201,14 @@ def scan(roots: Iterable[Path]) -> ScanResult:
                 continue
             for site in _sites(module):
                 sites += 1
+                written |= site.members
                 if site.event is None or site.keys is None:
                     unresolved.append(site)
                 else:
                     keys.setdefault(site.event, set()).update(site.keys)
             frames |= _frames(module)
     merged = {name: frozenset(values) for name, values in keys.items()}
-    return ScanResult(merged, tuple(unresolved), frozenset(frames), sites)
+    return ScanResult(merged, tuple(unresolved), frozenset(frames), sites, frozenset(written))
 
 
 def _load(path: Path, root: Path) -> Module | WriteSite:
@@ -213,13 +234,15 @@ def _sites(module: Module) -> Iterator[WriteSite]:
             continue
         event_expr = _argument(call, shape[0], "event_type")
         payload_expr = _argument(call, shape[1], "payload")
-        keys = (
-            None
-            if payload_expr is None
-            else _keys(module, payload_expr, _owner(module.tree, call), 0)
-        )
+        owner = _owner(module.tree, call)
+        keys = None if payload_expr is None else _keys(module, payload_expr, owner, 0)
         yield WriteSite(
-            module.label, call.lineno, _member(event_expr), keys, _reason(event_expr, payload_expr)
+            module.label,
+            call.lineno,
+            _member(event_expr),
+            keys,
+            _reason(event_expr, payload_expr),
+            frozenset() if event_expr is None else _members(module, event_expr, owner, 0),
         )
 
 
@@ -239,6 +262,54 @@ def _member(expr: ast.expr | None) -> str | None:
     if not isinstance(expr, ast.Attribute) or not isinstance(expr.value, ast.Name):
         return None
     return expr.attr if expr.value.id == "EventType" else None
+
+
+def _members(
+    module: Module, expr: ast.expr, owner: ast.FunctionDef | None, depth: int
+) -> frozenset[str]:
+    """事件表达式可能写出的事件成员名并集；追不动返回空集。
+
+    与 ``_keys`` 同一套追法：写死的成员、三元两支、元组元素、函数里绑定过的名字与参数回查
+    同模块调用点。只供分类把扫不动的写点与真没有写点的事件分开，追不出时算空集，不猜。
+    """
+    if depth > MAX_DEPTH:
+        return frozenset()
+    if isinstance(expr, ast.Attribute):
+        member = _member(expr)
+        return frozenset({member}) if member is not None else frozenset()
+    if isinstance(expr, ast.IfExp):
+        return _members(module, expr.body, owner, depth + 1) | _members(
+            module, expr.orelse, owner, depth + 1
+        )
+    if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
+        return frozenset().union(
+            *(_members(module, element, owner, depth + 1) for element in expr.elts)
+        )
+    if not isinstance(expr, ast.Name) or owner is None:
+        return frozenset()
+    if expr.id in _params(owner):
+        return _call_members(module, owner, expr.id, depth)
+    assigned = _assigned(owner, expr.id)
+    return frozenset() if assigned is None else _members(module, assigned, owner, depth + 1)
+
+
+def _call_members(module: Module, owner: ast.FunctionDef, name: str, depth: int) -> frozenset[str]:
+    """参数在所有同模块调用点可能收到的成员并集；方法调用点不传 ``self``，实参位次减一。"""
+    params = _params(owner)
+    index = params.index(name) - (1 if params and params[0] in ("self", "cls") else 0)
+    if index < 0:
+        return frozenset()
+    found: set[str] = set()
+    for call in ast.walk(module.tree):
+        if not isinstance(call, ast.Call):
+            continue
+        called = call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", "")
+        if called != owner.name:
+            continue
+        argument = _argument(call, index, name)
+        if argument is not None:
+            found |= _members(module, argument, _owner(module.tree, call), depth + 1)
+    return frozenset(found)
 
 
 def _frames(module: Module) -> set[str]:
@@ -290,16 +361,30 @@ def _argument(call: ast.Call, index: int, name: str) -> ast.expr | None:
 
 
 def _assigned(func: ast.FunctionDef, name: str) -> ast.expr | None:
-    """函数体内对名字的唯一一次赋值；多次赋值或没有都返回 None。"""
-    values = [
-        node.value
-        for node in ast.walk(func)
-        if isinstance(node, ast.Assign)
-        and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id == name
-    ]
+    """函数体内对名字的唯一一次绑定值；多次绑定或没有都返回 None。"""
+    values = [value for node in ast.walk(func) for value in _bindings(node, name)]
     return values[0] if len(values) == 1 else None
+
+
+def _bindings(node: ast.AST, name: str) -> tuple[ast.expr, ...]:
+    """一个节点对名字的绑定值：赋值、注解赋值与 ``for``／推导式目标都算。"""
+    if isinstance(node, ast.Assign):
+        bound = len(node.targets) == 1 and _binds(node.targets[0], name)
+        return (node.value,) if bound else ()
+    if isinstance(node, ast.AnnAssign):
+        return (node.value,) if node.value is not None and _binds(node.target, name) else ()
+    if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return (node.iter,) if _binds(node.target, name) else ()
+    return ()
+
+
+def _binds(target: ast.expr, name: str) -> bool:
+    """赋值目标是否绑定这个名字：元组与列表解包逐层看，星号目标看里面的名字。"""
+    if isinstance(target, ast.Name):
+        return target.id == name
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return any(_binds(element, name) for element in target.elts)
+    return isinstance(target, ast.Starred) and _binds(target.value, name)
 
 
 def _owner(tree: ast.Module, target: ast.AST) -> ast.FunctionDef | None:

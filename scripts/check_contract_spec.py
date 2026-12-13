@@ -2,27 +2,24 @@
 # -*- coding: utf-8 -*-
 """契约规格对账：手写 openapi.yaml 与 ROUTES 逐条比对，事件 schema 与事件面逐条比对。
 
-路由的运行时真源是 ``core/api/app.py`` 的 ``API_PREFIX`` 与 ``ROUTES``；客户端侧手写
-规格 ``contracts/spec/openapi.yaml`` 是同一操作面的文档形态。两者在操作集（方法加路径）、
-路径参数名与 operationId 唯一性上逐条相等，脱节即门禁红。
+路由的运行时真源是 ``core/api/app.py`` 的 ``API_PREFIX`` 与 ``ROUTES``，客户端侧手写 ``contracts/spec/openapi.yaml`` 是同一操作面的文档形态；
+两者在操作集（方法加路径）、路径参数名与 operationId 唯一性上逐条相等，脱节即门禁红。
 
 事件的运行时真源是 ``contracts/events.py`` 的 ``EventType`` 与各载荷 TypedDict，加上
 ``scripts/event_spec_scan.py`` 从 ``core/``、``storage/`` 写点静态扫出的载荷键集；客户端侧
 手写 ``contracts/spec/events/<事件名>.schema.json`` 是同一事件面的文档形态。事件名集合
 双向相等，每份 schema 的 ``properties`` 键集等于该事件写点的键集并集——哪一侧多键、两侧
-都缺了载荷类型声明的键都判红；只在 SSE 帧里出现、不落库的事件（心跳）与没有任何可用
-写点的事件按载荷类型注解对账，两类在报告里各自计数点名；认不出事件名或载荷键集的写点
-进未解析清单并逐条打印，不静默丢。形状含 ``$schema``、``title``、``type: object``、
-``additionalProperties: false``，任意层级不写 ``required``，属性值必须是对象（允许空对象
-``{}``，不要求写 ``type``）；事件目录只认顶层普通文件：子目录里的 schema 与非
-``.schema.json`` 后缀的文件不进事件面，符号链接入口判红。
+都缺了载荷类型声明的键都判红。事件按对账依据分四类：写点对账、帧面对账（心跳只进
+SSE 帧、不落库）、无写点对账（真没有写点）、写点未解析（有写点但键集认不出）；后三类
+按载荷注解对账，四类在报告里各自计数点名，认不出的写点逐条打印，不静默丢。形状含
+``$schema``、``title``、``type: object``、``additionalProperties: false``，任意层级不写
+``required``，属性值必须是对象（允许空对象 ``{}``）；事件目录只认顶层普通文件：
+子目录里的 schema 与非 ``.schema.json`` 后缀的文件不进事件面，符号链接入口判红。
 
-规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads``
-读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
+规格内容为 JSON 语法、同时是合法 YAML；零依赖环境不引 YAML 解析器，按 ``json.loads`` 读取。检查只读：不改写规格、不生成规格——手写是这条真源成立的前提（ADR 0021）。
 
 差异按人能照着改的形态逐条打印：缺条目、多条目、方法不符、路径参数名不符、重复条目、
-operationId 重复、缺事件、多事件、多文件、缺属性、多属性、两侧缺键、形状不符、未解析
-写点。退出码 0 一致、1 有差异、2 规格缺失、结构非法或事件名解析不到载荷类型。
+operationId 重复、缺事件、多事件、多文件、缺属性、多属性、两侧缺键、形状不符、未解析写点。退出码 0 一致、1 有差异、2 规格缺失、结构非法或事件名解析不到载荷类型。
 """
 
 from __future__ import annotations
@@ -59,7 +56,7 @@ ROUTES，并把 contracts/spec/events/ 下每份事件 schema 的事件名与属
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts.event_spec_scan import DECLARED, FRAME, WRITE, ScanResult, scan  # noqa: E402
+from scripts.event_spec_scan import DECLARED, FRAME, UNRESOLVED, WRITE, ScanResult, scan  # noqa: E402
 
 from contracts import events as EVENTS  # noqa: E402
 from core.api.app import API_PREFIX, ROUTES  # noqa: E402
@@ -201,17 +198,21 @@ def report(
 
 
 def report_write_sites(categories: dict[str, str], result: ScanResult) -> None:
-    """写点分类计数与未解析写点清单。
+    """写点分类计数与未解析写点清单；「无写点」只用于真的没有写点的事件。
 
-    PASS 时也打印：哪些事件按写点比、哪些退回载荷类型对账、哪几处写点没进并集，都是这份
-    对账的边界；不打印就只能翻源码猜。
+    四类都点名并计数：键集认不出的写点单列「写点未解析」，与真没有写点的事件一样按载荷
+    注解对账，但并成一类会把对账边界说小；PASS 时也打印，边界不靠翻源码猜。
     """
-    counts = {name: list(categories.values()).count(name) for name in (WRITE, FRAME, DECLARED)}
-    print(
-        f"写点分类：写点对账 {counts[WRITE]} 份、帧面对账 {counts[FRAME]} 份"
-        f"（{'、'.join(sorted(result.frames & set(categories))) or '无'}）、"
-        f"无写点对账 {counts[DECLARED]} 份；写点 {result.sites} 处、未解析 {len(result.unresolved)} 处"
-    )
+    groups: dict[str, list[str]] = {name: [] for name in (WRITE, FRAME, DECLARED, UNRESOLVED)}
+    for event, name in categories.items():
+        groups[name].append(event)
+    counts = "、".join(f"{name} {len(events)} 份" for name, events in groups.items())
+    print(f"写点分类：{counts}；写点 {result.sites} 处、未解析 {len(result.unresolved)} 处")
+    for name, events in groups.items():
+        if events:
+            print(f"  {name}：{'、'.join(sorted(events))}")
+    if groups[UNRESOLVED]:
+        print("  这些事件按载荷声明对账，写点侧未覆盖")
     for site in result.unresolved:
         print(f"  未解析写点：{site.where()} —— {site.reason}")
 
