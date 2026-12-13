@@ -1,17 +1,16 @@
 """契约规格检查器用例：真件通过、路由侧与事件侧的差异逐条判红。
 
 检查器把 `contracts/spec/openapi.yaml` 与 `core/api/app.py` 的 `ROUTES` 逐条比对，
-并把 `contracts/spec/events/` 的事件 JSON-Schema 与 `contracts/events.py` 的
-`EventType`、载荷类型对账；门禁的「契约规格对账」轴跑同一条命令。路由侧覆盖：仓内真件
-退出 0；删一条路由、加一条不存在路由、改错方法、改错路径参数名、复制 operationId 五类
-假件各自退出 1 并打印对得上的差异行；同形态不同参数名的假项无论排在真项之前还是之后都
-判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判 1；规格缺失退出 2。事件侧
-覆盖：仓内 33 份 schema 与枚举、载荷注解键集逐条相等；缺 schema、多 schema、缺属性、
-多属性、形状不符五类假件各自退出 1 并点名事件名；事件名解析不到载荷类型退出 2。禁项与
-边界覆盖：`required` 写在顶层、`allOf` 之下、`if` 之下、属性之下四种形态各自退出 1 并
-点名位置；属性值为 `null`、子目录里藏 schema、`events/` 下的符号链接三类假件退出 1 并
-点名事件或相对路径；名为 `*.schema.json` 的目录不算 schema，既不误报也不退出 2；
-`$schema`、`title`、`type` 三条形状检查各有一条用例，删掉对应检查即红。
+并把 `contracts/spec/events/` 的事件 JSON-Schema 与事件写点对账；门禁的「契约规格对账」轴
+跑同一条命令。路由侧覆盖：仓内真件退出 0；删一条路由、加一条不存在路由、改错方法、改错
+路径参数名、复制 operationId 五类假件各自退出 1 并打印对得上的差异行；同形态不同参数名的
+假项无论排在真项之前还是之后都判红；同一路径重复出现报「重复条目」；`paths` 为空按全缺判
+1；规格缺失退出 2。事件侧覆盖：仓内 33 份 schema 的属性键集等于该事件写点键集并集或载荷
+注解；缺 schema、多 schema、缺属性、多属性、形状不符五类假件各自退出 1 并点名事件名；
+事件名解析不到载荷类型退出 2。禁项与边界覆盖：`required` 写在顶层、`allOf` 之下、`if` 之下、
+属性之下四种形态各自退出 1 并点名位置；属性值为 `null`、子目录里藏 schema、`events/` 下的
+符号链接三类假件退出 1 并点名事件或相对路径；名为 `*.schema.json` 的目录不算 schema，既不
+误报也不退出 2；`$schema`、`title`、`type` 三条形状检查各有一条用例，删掉对应检查即红。
 假件一律从真件复制后写进 ``tmp_path``，真件不被触碰；比对逻辑用真检查器跑，不替身掉。
 """
 
@@ -265,16 +264,17 @@ def test_empty_paths_reports_missing_routes(
 
 
 def test_repo_event_schemas_match(capsys: pytest.CaptureFixture[str]) -> None:
-    """仓内 33 份 schema：事件集与枚举相等，属性集与载荷注解键集逐条相等，退出 0。"""
+    """仓内 33 份 schema：事件集与枚举相等，属性集与写点键集（无写点事件改用载荷注解）相等。"""
     schemas = check_contract_spec.load_events(_EVENTS_DIR)
     names = {event.value for event in check_contract_spec.EVENTS.EventType}
-
+    scan = check_contract_spec.scan(check_contract_spec.SOURCES)
     assert check_contract_spec.main([]) == 0
     assert "事件 schema 33 份" in capsys.readouterr().out
-    assert len(schemas) == 33
-    assert set(schemas) == names
+    assert len(schemas) == 33 and set(schemas) == names
     for event in sorted(names):
-        assert set(schemas[event]["properties"]) == set(check_contract_spec.payload_keys(event))
+        written = scan.keys.get(check_contract_spec.MEMBER_OF[event])
+        expect = written if written is not None else check_contract_spec.payload_keys(event)
+        assert set(schemas[event]["properties"]) == set(expect)
 
 
 def test_missing_event_schema_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
