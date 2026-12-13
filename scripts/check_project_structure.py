@@ -103,8 +103,8 @@ SKIP_NAMES = SKIP_DIRS | SKIP_FILES
 SCRIPT_SUFFIXES = frozenset({".py", ".ps1", ".sh", ".md", ".toml"})
 ADR_NAME = re.compile(r"^(\d{4})-\S+\.md$")
 ADR_TEMPLATE = "0000-template.md"
-# 已知跳号：ADR 0012 记在未合入分支 zcode/docs-ui 上，尚未进主干。
-ADR_KNOWN_GAPS = {12: "0012 的 ADR 在未合入分支 zcode/docs-ui 上，尚未合入主干"}
+# 并行分支先占用编号时在此登记对应编号与原因，合入后删除该项。
+ADR_KNOWN_GAPS: dict[int, str] = {}
 RESEARCH_TASK_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-.+$")
 RESEARCH_ENTRY = "00-*.md"
 

@@ -112,7 +112,22 @@ def test_adr_gap_is_warn_not_blocking(tmp_path: Path, capsys: pytest.CaptureFixt
     code, output = _run(tmp_path, capsys)
     assert code == 0
     assert "WARN docs/adr 0012" in output
-    assert "zcode/docs-ui" in output
+    assert "编号应从 0001 连续递增" in output
+
+
+def test_registered_gap_reason_replaces_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """并行分支先占号时登记的原因要替掉默认文案，登记项本身不能被清空后失效。"""
+    _clean_tree(tmp_path)
+    _write(tmp_path, {"docs/adr/0013-HTTP传输用标准库.md": "# 决策\n"})
+    monkeypatch.setitem(checker.ADR_KNOWN_GAPS, 12, "并行分支先占用该编号")
+    code, output = _run(tmp_path, capsys)
+    assert code == 0
+    registered = [line for line in output.splitlines() if "docs/adr 0012" in line]
+    assert len(registered) == 1
+    assert "并行分支先占用该编号" in registered[0]
+    assert "编号应从 0001 连续递增" not in registered[0]
 
 
 def test_other_adr_gap_is_warn(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
