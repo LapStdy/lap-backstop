@@ -1,11 +1,11 @@
 """gate 命令清单用例：契约检查、生成物一致性、文档链接、结构与白名单并入统一门禁。
 
-判据是 docs/13-工程-门禁与交付.md 门禁一节的命令清单：十一条命令按文档给出的顺序合并进
-commands()，其中 check_contracts 检查 docs 对契约的重复定义、gen_docs
---check 检查 docs/_generated 生成物与代码事实一致、check_doc_links 检查相对链接目标
-与篇号一致性、check_structure 检查结构上限、check_project_structure 检查项目结构
-白名单，五者都排在 check_artifacts 之前；命令里出现的仓库脚本必须真实存在，路径笔误
-会让本地与 CI 跑出两套口径。
+轴清单的真源是 gate.AXES：commands() 与各档计划都从它派生，数量与顺序不对着文档
+手抄。命令里出现的仓库脚本必须真实存在，路径笔误会让本地与 CI 跑出两套口径；
+check_contracts 检查 docs 对契约的重复定义、gen_docs --check 检查 docs/_generated
+生成物与代码事实一致、check_doc_links 检查相对链接目标与篇号一致性、check_structure
+检查结构上限、check_project_structure 检查项目结构白名单，五者都排在
+check_artifacts 之前。
 """
 
 from __future__ import annotations
@@ -46,8 +46,13 @@ PROJECT_STRUCTURE_CHECK = [sys.executable, "scripts/check_project_structure.py",
 ARTIFACT_CHECK = [sys.executable, "scripts/check_artifacts.py", "."]
 
 
-def test_commands_run_eleven_checks() -> None:
-    assert len(gate.commands()) == 11
+def test_commands_one_per_axis() -> None:
+    """命令条数与顺序都由 AXES 决定，不另抄一份清单。"""
+    assert len(gate.commands()) == len(gate.AXES)
+
+
+def _static_axis_commands() -> list[list[str]]:
+    return [gate._axis_command(axis) for axis in gate.AXES if not axis.takes_tests]
 
 
 def test_gendocs_check_runs_before_artifact_check() -> None:
@@ -89,7 +94,7 @@ def test_commands_reference_existing_repo_scripts() -> None:
 
 
 def test_pytest_axis_gets_wider_budget() -> None:
-    """pytest 轴实测 654 秒贴 600 秒上限，预算单独放宽到 900 秒；其余轴不要跟着松。"""
+    """pytest 轴吃宿主事件、实测接近默认预算，预算单独放宽到 900 秒；其余轴不要跟着松。"""
     pytest_command = [sys.executable, "-m", "pytest", "-q"]
     assert gate.TIMEOUT_SECONDS == 600
     assert gate.PYTEST_TIMEOUT_SECONDS == 900
@@ -114,7 +119,7 @@ def test_docs_mode_plan_skips_static_axes_and_runs_doc_checks() -> None:
     doc_tests = ("tests/contract/test_api_docs.py", "tests/unit/test_requirement_trace.py")
     plan = gate.axes(_selection("docs", doc_tests))
     assert plan.mode == "docs"
-    assert len(plan.commands) == 6
+    assert len(plan.commands) == sum(1 for axis in gate.AXES if axis.in_docs)
     assert plan.commands[0] == (sys.executable, "-m", "pytest", "-q", *doc_tests)
     assert tuple(CONTRACT_CHECK) in plan.commands
     assert tuple(GEN_DOCS_CHECK) in plan.commands
@@ -134,7 +139,7 @@ def test_affected_mode_plan_passes_selected_tests_to_pytest() -> None:
     selected = ("tests/unit/test_clock.py", "tests/unit/test_gate.py")
     plan = gate.axes(_selection("affected", selected))
     assert plan.mode == "affected"
-    assert len(plan.commands) == 11
+    assert len(plan.commands) == len(gate.AXES)
     pytest_axis = plan.commands[3]
     assert pytest_axis[-2:] == selected
     assert "pytest 未选中的用例" in plan.skipped
@@ -163,8 +168,25 @@ def test_build_plan_honours_full_flag() -> None:
     assert gate.build_plan(["--full"]).mode == "full"
 
 
+def _printed_commands(output: str) -> list[str]:
+    return [line[2:] for line in output.splitlines() if line.startswith("$ ")]
+
+
 def test_dry_run_prints_commands_without_running(capsys: Any) -> None:
     assert gate.main(["--full", "--dry-run"]) == 0
     printed = capsys.readouterr().out
-    assert "$ " + " ".join(gate.commands()[0]) in printed
+    assert _printed_commands(printed) == [" ".join(command) for command in gate.commands()]
     assert "门禁模式：full" in printed
+
+
+def test_static_plan_is_every_axis_without_tests() -> None:
+    plan = gate.build_plan(["--static"])
+    assert plan.mode == "static"
+    assert [list(command) for command in plan.commands] == _static_axis_commands()
+    assert plan.skipped == tuple(axis.name for axis in gate.AXES if axis.takes_tests)
+
+
+def test_static_dry_run_prints_static_axes_only(capsys: Any) -> None:
+    assert gate.main(["--static", "--dry-run"]) == 0
+    printed = capsys.readouterr().out
+    assert _printed_commands(printed) == [" ".join(command) for command in _static_axis_commands()]

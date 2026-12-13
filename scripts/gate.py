@@ -2,7 +2,8 @@
 
 默认按改动面选轴：只改文档时只跑文档对账，改到代码时用 import 闭包收窄 pytest。
 计划执行前先跑文档红线 ratchet，红线数上涨即失败。``--full`` 跑满全部轴，是交付
-与推送前的判据；分档模式只用于中途迭代。口径见 docs/13-工程-门禁与交付.md 的门禁一节。
+与推送前的判据；``--static`` 只跑不含 pytest 的静态轴，云端 CI 用它执行同一份轴
+清单；分档模式只用于中途迭代。口径见 docs/13-工程-门禁与交付.md 的门禁一节。
 """
 
 from __future__ import annotations
@@ -27,15 +28,17 @@ except (AttributeError, OSError):
 
 LINT_IMPORTS_FALLBACK = "from importlinter.cli import lint_imports_command; lint_imports_command()"
 TIMEOUT_SECONDS = 600
-USAGE = """用法：python scripts/gate.py [--full] [--dry-run]
+USAGE = """用法：python scripts/gate.py [--full] [--static] [--dry-run]
 
-不带参数按改动面选轴；--full 跑满全部轴（交付与推送前的判据）；--dry-run 只打印计划不执行。"""
+不带参数按改动面选轴；--full 跑满全部轴（交付与推送前的判据）；--static 只跑不含
+pytest 的静态轴；--dry-run 只打印计划不执行。"""
 # pytest 轴要等真实宿主的超时、心跳与端口探测，耗时随宿主负载漂移，
 # 与照抄一份就结束的 lint 轴共用一个预算，会把贴线跑动压成假红。
 PYTEST_TIMEOUT_SECONDS = 900
 DOCS_MODE = "docs"
 AFFECTED_MODE = "affected"
 FULL_MODE = "full"
+STATIC_MODE = "static"
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -164,6 +167,14 @@ _SKIPPED_WITHOUT_PY: tuple[str, ...] = (
 )
 
 
+def static_axes() -> tuple[Axis, ...]:
+    """静态轴：AXES 里不需要选中用例路径的那些轴，云端 CI 与只看静态结论的场合用它。
+
+    轴清单仍只由 AXES 决定，``--static`` 不另抄一份。
+    """
+    return tuple(spec for spec in AXES if not spec.takes_tests)
+
+
 def _axis_command(spec: Axis, tests: tuple[str, ...] = ()) -> list[str]:
     """生成一条轴的命令：``takes_tests`` 的轴带上传入的用例路径。"""
     if spec.takes_tests:
@@ -172,31 +183,39 @@ def _axis_command(spec: Axis, tests: tuple[str, ...] = ()) -> list[str]:
 
 
 def commands() -> list[list[str]]:
-    """全部轴：与 docs/13-工程-门禁与交付.md 的命令清单一一对应，顺序即执行顺序。"""
+    """全部轴：由 AXES 派生，顺序即执行顺序。"""
     return [_axis_command(spec) for spec in AXES]
 
 
 def axes(selection: object) -> Plan:
-    """按选择结果给出轴清单：docs 只跑文档对账，affected 与 full 跑满全部轴。"""
+    """按选择结果给出轴清单：docs 只跑文档对账，static 去掉 pytest 轴，其余跑满全部轴。"""
     mode = str(getattr(selection, "mode", FULL_MODE))
     reason = str(getattr(selection, "reason", ""))
     tests = tuple(getattr(selection, "tests", ()))
-    plan = tuple(
-        tuple(_axis_command(spec, tests)) for spec in AXES if mode != DOCS_MODE or spec.in_docs
-    )
+    if mode == STATIC_MODE:
+        chosen = static_axes()
+    elif mode == DOCS_MODE:
+        chosen = tuple(spec for spec in AXES if spec.in_docs)
+    else:
+        chosen = AXES
+    plan = tuple(tuple(_axis_command(spec, tests)) for spec in chosen)
     if mode == DOCS_MODE:
         skipped: tuple[str, ...] = _SKIPPED_WITHOUT_PY
     elif mode == AFFECTED_MODE:
         skipped = ("pytest 未选中的用例",)
+    elif mode == STATIC_MODE:
+        skipped = tuple(spec.name for spec in AXES if spec.takes_tests)
     else:
         skipped = ()
     return Plan(plan, mode, reason, skipped)
 
 
 def build_plan(argv: list[str]) -> Plan:
-    """解析命令行并给出计划：``--full`` 强制全量，缺省按改动面选。"""
+    """解析命令行并给出计划：``--full`` 强制全量，``--static`` 只跑静态轴，缺省按改动面选。"""
     if "--full" in argv:
         selection = _selection.Selection(FULL_MODE, "--full 指定全量")
+    elif "--static" in argv:
+        selection = _selection.Selection(STATIC_MODE, "--static 指定静态轴")
     else:
         selection = _selection.choose(ROOT)
     return axes(selection)
@@ -216,7 +235,7 @@ def describe(plan: Plan) -> str:
     lines = [f"门禁模式：{plan.mode}（{plan.reason}）"]
     if plan.skipped:
         lines.append("跳过：" + "、".join(plan.skipped))
-    if plan.mode != FULL_MODE:
+    if plan.mode not in (FULL_MODE, STATIC_MODE):
         lines.append("分档模式只用于中途迭代；交付与推送前跑 python scripts/gate.py --full")
     return "\n".join(lines)
 

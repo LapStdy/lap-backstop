@@ -1,5 +1,6 @@
-# 云端静态轴：与本地门禁同源，跑十一条轴里不依赖 Windows 运行时的那十条（pytest 只在本机跑：
-# 这套测试要真实子进程、命名互斥量与 schtasks，云端跑只会抖）。
+# 云端静态轴：与本地门禁同源，跑 AXES 里不含 pytest 的静态轴（pytest 只在本机跑：
+# 这套测试要真实子进程、命名互斥量与 schtasks，云端跑只会抖）。命令由
+# scripts/gate.py --static 生成并执行，轴清单与文档红线 ratchet 都不在这里手抄。
 # 首周只告警不阻断：仓库没有分支保护，红叉不会拦住推送；稳定后把 main 的必需检查指到这里。
 name: checks
 
@@ -23,20 +24,5 @@ jobs:
           # pytest 不在这里跑，它只是 mypy 解析 tests/ 导入时的类型来源；
           # numpy 与 cv2 来自 pyproject 的 maa-vision 附加依赖。
           python -m pip install ruff mypy import-linter pytest "opencv-python-headless>=4.9" "numpy>=2.0"
-      - name: 风格与类型
-        run: |
-          python -m ruff check .
-          python -m ruff format --check .
-          python -m mypy
-      - name: 依赖方向与契约
-        run: |
-          python -c "from importlinter.cli import lint_imports_command; lint_imports_command()"
-          python scripts/check_contracts.py
-      - name: 文档、结构与交付物
-        run: |
-          python scripts/check_doc_redlines.py
-          python scripts/gen_docs.py --check
-          python scripts/check_doc_links.py
-          python scripts/check_structure.py . --allow structure-allow.txt
-          python scripts/check_project_structure.py .
-          python scripts/check_artifacts.py .
+      - name: 静态轴
+        run: python scripts/gate.py --static
