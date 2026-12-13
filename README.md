@@ -63,10 +63,6 @@
 | [docs/research/](docs/research/) | 外部调研结论索引 |
 | [archive/](archive/) | 历史文档存档 |
 
-## 阅读顺序
-
-新会话按 [01](docs/01-需求与边界.md) → [02](docs/02-架构.md) → [03](docs/03-数据模型与接口.md) → [04](docs/04-契约-接口.md) → [05](docs/09-调度与作业语义.md) → [06](docs/05-插件与适配器.md) → [07](docs/07-行为-宿主与运维.md) → [08](docs/08-行为-AI介入.md) → [12](docs/12-工程-宪法与规约.md) → [13](docs/13-工程-门禁与交付.md) → [14](docs/14-工程-变更与许可.md) 的顺序读：先验收与架构，再契约，后行为，末工程。
-
 文档是否与代码一致，用一条命令核对：`python scripts/gate.py`。
 
 ## 工作方式
@@ -74,7 +70,7 @@
 - **门禁**：`python scripts/gate.py` 按改动面分档——纯文档改动只跑文档对账，代码改动用 import 闭包收窄 pytest；交付与推送前跑 `python scripts/gate.py --full`，分档绿灯不替代它。轴清单与口径见 [13 篇](docs/13-工程-门禁与交付.md)。
 - **交付物检查**：`python scripts/check_artifacts.py .`——文档、界面文案、代码注释只写「此刻为真」。
 - **完成判据**：门禁全过；新增或修改的行为给得出同一输入的「修复前失败输出 + 修复后通过输出」；合并前有一次非实现者的只读攻击。逐条清单见 [13 篇](docs/13-工程-门禁与交付.md)。
-- **账本**：做完的事进提交说明与 [13 篇](docs/13-工程-门禁与交付.md)；没做的事与欠账进 [docs/状态-任务与技术债](docs/状态-任务与技术债.md)，带编号、影响与归还期限；根 `TASKS.md`、`DEBT.md` 为兼容指针。
+- **账本**：做完的事进提交说明与 [14 篇](docs/14-工程-变更与许可.md)；没做的事与欠账进 [docs/状态-任务与技术债](docs/状态-任务与技术债.md)，带编号、影响与归还期限；根 `TASKS.md`、`DEBT.md` 为兼容指针。
 - **受管数字**：测试用例数、MAA 版本、门禁轴数等数字的全仓唯一真源是 [docs/evidence/baselines.toml](docs/evidence/baselines.toml)；文档提及只能引用该文件或 [_generated/](docs/_generated/) 生成物，核对命令 `python scripts/check_single_source.py`。
 
 ## 许可证
